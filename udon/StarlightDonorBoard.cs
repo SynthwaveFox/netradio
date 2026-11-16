@@ -8,7 +8,8 @@
 //
 // Setup
 //   Menu: Starlight > Create Donor Board builds this in the open scene and links it to
-//   StarlightNowPlaying. Move it into place and save the scene.
+//   StarlightNowPlaying. Move it into place and save the scene. Starlight > Polish Donor Board
+//   applies the current look to a board that already exists, keeping its colours.
 
 using UdonSharp;
 using UnityEngine;
@@ -20,6 +21,8 @@ public class StarlightDonorBoard : UdonSharpBehaviour
     [Header("One entry per row, best first")]
     public TextMeshProUGUI[] nameTexts;
     public TextMeshProUGUI[] amountTexts;
+    public TextMeshProUGUI[] rankTexts;
+    public TextMeshProUGUI[] currencyTexts;
 
     [Header("Display")]
     [Tooltip("Seven segment letters read better in capitals.")]
@@ -27,6 +30,16 @@ public class StarlightDonorBoard : UdonSharpBehaviour
     public int maxNameLength = 16;
     [Tooltip("Shown on rows with nobody on them yet.")]
     public string emptyName = "---";
+    [Tooltip("How lit a row with nobody on it is, so only real supporters catch the eye.")]
+    [Range(0f, 1f)] public float emptyRowAlpha = 0.14f;
+    [Tooltip("How lit the currency sign is on a filled row. A bit under the digits so they lead.")]
+    [Range(0f, 1f)] public float currencyAlpha = 0.7f;
+
+    [Header("Insert coin")]
+    [Tooltip("Optional. Blinks like an arcade attract screen.")]
+    public GameObject blinkObject;
+    public float blinkOnSeconds = 1.2f;
+    public float blinkOffSeconds = 0.5f;
 
     [Header("Testing")]
     [TextArea(3, 6)]
@@ -36,6 +49,19 @@ public class StarlightDonorBoard : UdonSharpBehaviour
     void Start()
     {
         ShowDonors(previewDonors);
+        if (blinkObject != null) SendCustomEventDelayedSeconds(nameof(BlinkOff), blinkOnSeconds);
+    }
+
+    public void BlinkOff()
+    {
+        blinkObject.SetActive(false);
+        SendCustomEventDelayedSeconds(nameof(BlinkOn), blinkOffSeconds);
+    }
+
+    public void BlinkOn()
+    {
+        blinkObject.SetActive(true);
+        SendCustomEventDelayedSeconds(nameof(BlinkOff), blinkOnSeconds);
     }
 
     // Lines look like `donor1=50.00|Name`. The server sends them best first.
@@ -60,10 +86,10 @@ public class StarlightDonorBoard : UdonSharpBehaviour
             if (upperCaseNames) donor = donor.ToUpper();
             if (donor.Length > maxNameLength) donor = donor.Substring(0, maxNameLength);
 
-            SetRow(row, donor, Digits(amount));
+            SetRow(row, donor, Digits(amount), true);
             row++;
         }
-        for (; row < nameTexts.Length; row++) SetRow(row, emptyName, "");
+        for (; row < nameTexts.Length; row++) SetRow(row, emptyName, "", false);
     }
 
     // The font's 1 is much narrower than its 8, so digits need a fixed width to line up over the
@@ -77,9 +103,22 @@ public class StarlightDonorBoard : UdonSharpBehaviour
              + "<mspace=0.5em>" + amount.Substring(dot + 1) + "</mspace>";
     }
 
-    private void SetRow(int row, string donor, string amount)
+    private void SetRow(int row, string donor, string amount, bool lit)
     {
         if (nameTexts[row] != null) nameTexts[row].text = donor;
         if (row < amountTexts.Length && amountTexts[row] != null) amountTexts[row].text = amount;
+
+        float alpha = lit ? 1f : emptyRowAlpha;
+        SetAlpha(nameTexts[row], alpha);
+        if (row < rankTexts.Length) SetAlpha(rankTexts[row], alpha);
+        if (row < currencyTexts.Length) SetAlpha(currencyTexts[row], lit ? currencyAlpha : emptyRowAlpha);
+    }
+
+    private void SetAlpha(TextMeshProUGUI target, float alpha)
+    {
+        if (target == null) return;
+        Color color = target.color;
+        color.a = alpha;
+        target.color = color;
     }
 }
