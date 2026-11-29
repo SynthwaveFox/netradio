@@ -487,13 +487,18 @@ class Importer {
     const seen = new Map();   // file -> the track that claimed it
     const unresolved = [];
     const shared = [];
+    const repeats = [];
     for (const t of tracks) {
       const label = `${t.artist ? `${t.artist} - ` : ''}${t.title}`;
       const name = trackKeys(t).map(k => byKey.get(k)).find(Boolean);
       if (!name) { unresolved.push(label); continue; }
       // Twice in the playlist, or two versions whose titles only differ by "- Radio Edit" and
       // the like: either way only one file, so say so rather than lose a track quietly.
-      if (seen.has(name)) { shared.push(`${label} (same file as ${seen.get(name)})`); continue; }
+      if (seen.has(name)) {
+        if (seen.get(name) === label) { if (!repeats.includes(label)) repeats.push(label); }
+        else shared.push(`${label} (same file as ${seen.get(name)})`);
+        continue;
+      }
       seen.set(name, label);
       lines.push(name);
     }
@@ -510,6 +515,7 @@ class Importer {
     logInfo(`order: wrote ${path.relative(__dirname, file)} with ${lines.length} tracks in playlist order${unresolved.length ? ` (${unresolved.length} not on disk yet)` : ''}`);
     const list = items => items.slice(0, 10).join('; ') + (items.length > 10 ? `; and ${items.length - 10} more` : '');
     if (unresolved.length) logWarn(`    not on disk: ${list(unresolved)}`);
+    if (repeats.length) logInfo(`    in the playlist more than once, listed once: ${list(repeats)}`);
     if (shared.length) logWarn(`    no file of their own: ${list(shared)}`);
   }
 
