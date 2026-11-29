@@ -375,10 +375,15 @@ class Importer {
     throw new Error('unsupported URL (Spotify or YouTube/YouTube Music playlist expected)');
   }
 
-  existingKeys(dir) {
-    const keys = new Set();
-    for (const f of getAudioFilesRecursive(dir)) keys.add(looseTitle(path.basename(f, path.extname(f))));
-    return keys;
+  // key -> file for the audio in `dir`. The default playlist is only the loose files in songs/,
+  // so it must not count the other playlists' subfolders; a named playlist is its whole folder.
+  existingFiles(dir, recursive) {
+    const files = new Map();
+    const list = recursive ? getAudioFilesRecursive(dir) : fs.readdirSync(dir, { withFileTypes: true })
+      .filter(e => e.isFile() && !e.name.startsWith('.') && AUDIO_EXTENSIONS.has(path.extname(e.name).toLowerCase()))
+      .map(e => path.join(dir, e.name));
+    for (const f of list) files.set(looseTitle(path.basename(f, path.extname(f))), f);
+    return files;
   }
 
   async findOnYouTube(track) {
@@ -479,13 +484,17 @@ class Importer {
       byKey.set(looseTitle(base), base);
     }
     const lines = [];
-    const seen = new Set();
-    let unresolved = 0;
+    const seen = new Map();   // file -> the track that claimed it
+    const unresolved = [];
+    const shared = [];
     for (const t of tracks) {
+      const label = `${t.artist ? `${t.artist} - ` : ''}${t.title}`;
       const name = trackKeys(t).map(k => byKey.get(k)).find(Boolean);
-      if (!name) { unresolved += 1; continue; }
-      if (seen.has(name)) continue;
-      seen.add(name);
+      if (!name) { unresolved.push(label); continue; }
+      // Twice in the playlist, or two versions whose titles only differ by "- Radio Edit" and
+      // the like: either way only one file, so say so rather than lose a track quietly.
+      if (seen.has(name)) { shared.push(`${label} (same file as ${seen.get(name)})`); continue; }
+      seen.set(name, label);
       lines.push(name);
     }
     if (!lines.length) return;
@@ -498,7 +507,10 @@ class Importer {
     ].join(String.fromCharCode(10));
     const file = path.join(dir, 'order.txt');
     fs.writeFileSync(file, header + lines.join(String.fromCharCode(10)) + String.fromCharCode(10));
-    logInfo(`order: wrote ${path.relative(__dirname, file)} with ${lines.length} tracks in playlist order${unresolved ? ` (${unresolved} not on disk yet)` : ''}`);
+    logInfo(`order: wrote ${path.relative(__dirname, file)} with ${lines.length} tracks in playlist order${unresolved.length ? ` (${unresolved.length} not on disk yet)` : ''}`);
+    const list = items => items.slice(0, 10).join('; ') + (items.length > 10 ? `; and ${items.length - 10} more` : '');
+    if (unresolved.length) logWarn(`    not on disk: ${list(unresolved)}`);
+    if (shared.length) logWarn(`    no file of their own: ${list(shared)}`);
   }
 
   async runJob(job) {
@@ -508,9 +520,11 @@ class Importer {
     const folder = job.folder || slug(src.name);
     const dir = folder === 'default' ? CONFIG.songsDir : path.join(CONFIG.songsDir, folder);
     ensureDir(dir);
-    const have = this.existingKeys(dir);
+    const have = this.existingFiles(dir, folder !== 'default');
+    const library = this.existingFiles(CONFIG.songsDir, true);
     if (job.limit > 0) src.tracks = src.tracks.slice(0, job.limit);
     const todo = src.tracks.filter(t => t.title && !trackKeys(t).some(k => have.has(k)));
+    let copied = 0;
     this.current.total = src.tracks.length;
     this.current.skipped = src.tracks.length - todo.length;
     logInfo(`import: "${src.name}" -> songs/${folder}: ${src.tracks.length} tracks, ${todo.length} to fetch, ${this.current.skipped} already present`);
@@ -519,6 +533,19 @@ class Importer {
     for (const [i, t] of todo.entries()) {
       const label = `${t.artist ? `${t.artist} - ` : ''}${t.title}`;
       try {
+        // Already in another playlist: copy that file rather than fetch it again. Artist and
+        // title only, since a bare title could be someone else's song of the same name.
+        const other = trackKeys(t).slice(0, 2).map(k => library.get(k)).find(Boolean);
+        if (other) {
+          const file = path.join(dir, path.basename(other));
+          fs.copyFileSync(other, file, fs.constants.COPYFILE_EXCL);
+          this.current.ok += 1;
+          copied += 1;
+          logInfo(`[import ${i + 1}/${todo.length}] ${COLORS.green}ok${COLORS.reset} ${path.basename(file)} (copied from ${path.relative(__dirname, path.dirname(other))})`);
+          this.scheduler.refresh();
+          this.current.done = i + 1;
+          continue;
+        }
         let match = t.videoId ? { id: t.videoId } : await this.findOnYouTube(t);
         if (!match) {
           misses.push(label);
@@ -538,7 +565,7 @@ class Importer {
       }
       this.current.done = i + 1;
     }
-    logInfo(`import done: ${this.current.ok} downloaded, ${this.current.skipped} already there, ${this.current.failed} missed` +
+    logInfo(`import done: ${this.current.ok - copied} downloaded, ${copied ? `${copied} copied from other playlists, ` : ''}${this.current.skipped} already there, ${this.current.failed} missed` +
       (this.current.ok && !this.scheduler.active.includes(folder) && !this.scheduler.active.includes('all') ? ` — switch with: playlist ${folder}` : ''));
     this.writeOrderFile(dir, src.tracks, src.name, job.url);
     if (misses.length) {
