@@ -17,26 +17,123 @@
 @font-face { font-family: 'B612'; src: url('/web/fonts/b612-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
 @font-face { font-family: 'B612'; src: url('/web/fonts/b612-700.woff2') format('woff2'); font-weight: 700; font-display: swap; }
 @font-face { font-family: 'B612 Mono'; src: url('/web/fonts/b612-mono-400.woff2') format('woff2'); font-display: swap; }
+/* Saira (SIL Open Font License), for the Finals theme. Variable: any weight, any width. */
+@font-face { font-family: 'Saira'; src: url('/web/fonts/saira.woff2') format('woff2'); font-weight: 100 900; font-stretch: 50% 125%; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Saira'; src: url('/web/fonts/saira-italic.woff2') format('woff2'); font-weight: 100 900; font-stretch: 50% 125%; font-style: italic; font-display: swap; }
 
 :root {
   color-scheme: dark;
-  --orange: #ff8a00;
-  --amber: #ffc233;
-  --pink: #ff3d8b;
-  --cyan: #5ef1ff;
-  --peach: #fab387;
+  /* Colours come in themes. Everything else, the visualizers included (see readTheme), reads
+     these tokens, so a theme is only this list. Arcade is the default. */
+  --accent: #ff8a00;      /* the main colour: lines, titles, readouts, the quiet part of the meters */
+  --accent-2: #ffc233;    /* the meters' loud zone, supporter amounts */
+  --hot: #ff3d8b;         /* the top of the meters, ON AIR, first place */
+  --peak: #5ef1ff;        /* peak caps */
+  --soft: #fab387;        /* chips and stream addresses */
+  --accent-hi: #ffa033;   /* play button hover */
+  --accent-lo: #8a4a00;   /* play button edge */
+  --line: var(--accent);      /* frame, rules, grid, key edges */
+  --readout: var(--accent);   /* segment digits, labels, headings, pressed keys */
+  --meter-low: var(--accent); --meter-mid: var(--accent-2); --meter-top: var(--hot);   /* meter zones */
+  --sky-low: var(--hot);  /* the glow along the bottom of the page */
+  --sky-high: var(--accent);
+  --sun-1: #ffc233; --sun-2: #ff8a00; --sun-3: #ff3d8b;   /* sunset mode: top to horizon */
+  --floor: #ff3d8b;       /* sunset mode's grid */
   --ink: #171717;
   --ink-2: #111111;
+  --ink-hi: #1c1c1c;
+  --ink-lo: #131313;
+  --key-hi: #262626;
+  --key-lo: #161616;
   --glass: #0a0806;
   --paper: #f2efe9;
   --quiet: #a39c90;
-  --ghost: #ff8a0020;
-  --hairline: 1px solid #ff8a0055;
+  --ghost: color-mix(in srgb, var(--accent) 13%, transparent);
+  --hairline: 1px solid color-mix(in srgb, var(--line) 33%, transparent);
   --display: 'Audiowide', sans-serif;
   --body: 'B612', system-ui, sans-serif;
   --mono: 'B612 Mono', ui-monospace, monospace;
-  --glow: 0 0 14px #ff8a0080;
+  --glow: 0 0 14px color-mix(in srgb, var(--accent) 50%, transparent);
 }
+/* Synthwave: a cyan frame and readouts around hot pink titles and buttons, meters that climb
+   cyan to violet to pink, gold for ON AIR and first place, on near-black violet. */
+:root[data-theme="synthwave"] {
+  --accent: #ff2fd0;
+  --accent-2: #a66bff;
+  --hot: #ffd23f;
+  --peak: #ffffff;
+  --soft: #8ff7ff;
+  --accent-hi: #ff66dc;
+  --accent-lo: #7a0f60;
+  --line: #00e5ff;
+  --readout: #00e5ff;
+  --meter-low: #00e5ff; --meter-mid: #a66bff; --meter-top: #ff2fd0;
+  --sky-low: #ff2fd0;
+  --sky-high: #00e5ff;
+  --sun-1: #ffd23f; --sun-2: #ff2fd0; --sun-3: #7b2cff;
+  --floor: #ff2fd0;
+  --ink: #0f0720;
+  --ink-2: #07020f;
+  --ink-hi: #170b2c;
+  --ink-lo: #0b0418;
+  --key-hi: #21123a;
+  --key-lo: #110822;
+  --glass: #05010b;
+  --paper: #f8f0ff;
+  --quiet: #a99bc9;
+  --hairline: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
+  --ghost: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+/* stronger sky and a neon frame, where Arcade keeps it subtle */
+:root[data-theme="synthwave"] body {
+  background-image:
+    radial-gradient(120% 60% at 50% 110%, color-mix(in srgb, var(--sky-low) 32%, transparent), transparent 62%),
+    radial-gradient(90% 45% at 50% -12%, color-mix(in srgb, var(--sky-high) 18%, transparent), transparent 70%),
+    linear-gradient(color-mix(in srgb, var(--line) 14%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--line) 14%, transparent) 1px, transparent 1px);
+}
+:root[data-theme="synthwave"] .rack { box-shadow: 0 0 18px color-mix(in srgb, var(--line) 45%, transparent), 0 0 90px color-mix(in srgb, var(--accent) 22%, transparent), 0 30px 80px #000a; }
+
+/* Overdrive: a machine HUD. Mostly black, gunmetal and off-white, with red kept for what
+   matters (the title, the digits, play, the meters) so it hits instead of flooding the page. */
+:root[data-theme="overdrive"] {
+  --accent: #ec3a2c;
+  --accent-2: #f2624c;
+  --hot: #f2ebe9;
+  --peak: #f2ebe9;
+  --soft: #b79c97;
+  --accent-hi: #f44e40;
+  --accent-lo: #4d0b07;
+  --line: #64302b;
+  --readout: #f24a3b;
+  --meter-low: #a8221a; --meter-mid: #ec3a2c; --meter-top: #f2ebe9;
+  --sky-low: #a8221a;
+  --sky-high: #2a2222;
+  --sun-1: #f2ebe9; --sun-2: #ec3a2c; --sun-3: #2a0503;
+  --floor: #8c2a23;
+  --ink: #0f0d0d;
+  --ink-2: #070606;
+  --ink-hi: #151212;
+  --ink-lo: #0b0909;
+  --key-hi: #1b1717;
+  --key-lo: #0e0c0c;
+  --glass: #040303;
+  --paper: #ebe5e3;
+  --quiet: #a09391;
+  --hairline: 1px solid var(--line);
+  --glow: 0 0 8px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+/* no haze or burning frame: a faint grid and a low ember at the bottom edge */
+:root[data-theme="overdrive"] body {
+  background-image:
+    radial-gradient(120% 45% at 50% 115%, color-mix(in srgb, var(--sky-low) 14%, transparent), transparent 60%),
+    linear-gradient(color-mix(in srgb, var(--line) 30%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--line) 30%, transparent) 1px, transparent 1px);
+  background-size: auto, 44px 44px, 44px 44px;
+  background-position: 0 0, -1px -1px, -1px -1px;
+}
+:root[data-theme="overdrive"] .rack { border-color: #8a2c24; box-shadow: 0 0 24px color-mix(in srgb, var(--accent) 10%, transparent), 0 30px 80px #000c; }
+:root[data-theme="overdrive"] .logo, :root[data-theme="overdrive"] .title { letter-spacing: .04em; }
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -44,10 +141,10 @@ body {
   margin: 0; min-height: 100vh; color: var(--paper); font: 15px/1.5 var(--body);
   background-color: var(--ink-2);
   background-image:
-    radial-gradient(110% 55% at 50% 108%, #ff3d8b26, transparent 62%),
-    radial-gradient(80% 40% at 50% -10%, #ff8a0018, transparent 70%),
-    linear-gradient(#ff8a001c 1px, transparent 1px),
-    linear-gradient(90deg, #ff8a001c 1px, transparent 1px);
+    radial-gradient(110% 55% at 50% 108%, color-mix(in srgb, var(--sky-low) 15%, transparent), transparent 62%),
+    radial-gradient(80% 40% at 50% -10%, color-mix(in srgb, var(--sky-high) 9%, transparent), transparent 70%),
+    linear-gradient(color-mix(in srgb, var(--line) 11%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--line) 11%, transparent) 1px, transparent 1px);
   background-size: auto, auto, 88px 88px, 88px 88px;
   background-position: 0 0, 0 0, -1px -1px, -1px -1px;
   background-attachment: fixed;
@@ -57,9 +154,9 @@ button { font: inherit; color: inherit; }
 
 /* ---------- the unit ---------- */
 .rack {
-  container-type: inline-size; max-width: 1180px; margin: 14px auto; border: 3px solid var(--orange);
-  background: linear-gradient(180deg, #1c1c1c, var(--ink) 30%, #131313);
-  box-shadow: 0 0 60px #ff8a0022, 0 30px 80px #000a;
+  container-type: inline-size; max-width: 1180px; margin: 14px auto; border: 3px solid var(--line);
+  background: linear-gradient(180deg, var(--ink-hi), var(--ink) 30%, var(--ink-lo));
+  box-shadow: 0 0 60px color-mix(in srgb, var(--line) 13%, transparent), 0 30px 80px #000a;
 }
 @media (max-width: 1210px) { .rack { margin: 14px; } }
 .pad { padding: clamp(14px, 2.6cqw, 28px); }
@@ -72,26 +169,26 @@ button { font: inherit; color: inherit; }
   display: inline-block; transform: skewX(-10deg); transform-origin: left bottom;
   font: 400 clamp(26px, 5cqw, 46px)/1 var(--display); text-transform: uppercase; color: var(--paper); margin: 0;
 }
-.logo b { font-weight: 400; color: var(--orange); text-shadow: var(--glow); }
+.logo b { font-weight: 400; color: var(--accent); text-shadow: var(--glow); }
 .tag { display: block; margin-top: 8px; color: var(--quiet); font-size: 13px; }
 .status { display: flex; align-items: flex-end; gap: clamp(14px, 2.4cqw, 28px); }
 .readout { display: grid; gap: 7px; justify-items: end; }
 .readout .seg { font-size: 26px; }
 .lamp {
-  display: flex; align-items: center; gap: 9px; padding: 8px 12px; border: 1px solid #ff3d8b55;
-  font: 12px/1 var(--display); letter-spacing: .14em; color: #ff3d8b66; white-space: nowrap;
+  display: flex; align-items: center; gap: 9px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--hot) 33%, transparent);
+  font: 12px/1 var(--display); letter-spacing: .14em; color: color-mix(in srgb, var(--hot) 40%, transparent); white-space: nowrap;
 }
-.lamp i { width: 9px; height: 9px; border-radius: 50%; background: #ff3d8b40; }
-.lamp.on { color: var(--pink); border-color: var(--pink); box-shadow: 0 0 18px #ff3d8b40, inset 0 0 12px #ff3d8b22; text-shadow: 0 0 10px #ff3d8b; }
-.lamp.on i { background: var(--pink); box-shadow: 0 0 10px var(--pink); animation: pulse 2.4s ease-in-out infinite; }
+.lamp i { width: 9px; height: 9px; border-radius: 50%; background: color-mix(in srgb, var(--hot) 25%, transparent); }
+.lamp.on { color: var(--hot); border-color: var(--hot); box-shadow: 0 0 18px color-mix(in srgb, var(--hot) 25%, transparent), inset 0 0 12px color-mix(in srgb, var(--hot) 13%, transparent); text-shadow: 0 0 10px var(--hot); }
+.lamp.on i { background: var(--hot); box-shadow: 0 0 10px var(--hot); animation: pulse 2.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .45; } }
 
 /* ---------- seven segment readouts ---------- */
-.seg { display: inline-flex; gap: .16em; height: 1em; transform: skewX(-6deg); filter: drop-shadow(0 0 5px #ff8a0090); }
+.seg { display: inline-flex; gap: .16em; height: 1em; transform: skewX(-6deg); filter: drop-shadow(0 0 5px color-mix(in srgb, var(--readout) 56%, transparent)); }
 .seg svg { height: 1em; width: auto; display: block; }
-.seg .s0 { fill: #ff8a001c; }
-.seg .s1 { fill: var(--orange); }
-.seg.tick .colon .s1 { fill: #ff8a0040; }
+.seg .s0 { fill: color-mix(in srgb, var(--readout) 11%, transparent); }
+.seg .s1 { fill: var(--readout); }
+.seg.tick .colon .s1 { fill: color-mix(in srgb, var(--readout) 25%, transparent); }
 
 /* ---------- the glass ---------- */
 .glass {
@@ -108,13 +205,13 @@ button { font: inherit; color: inherit; }
 
 .np { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 24px; align-items: end; }
 .np-top { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 4px; }
-.np-top .lbl { color: var(--orange); }
-.chip { font: 11px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; padding: 5px 8px; border: var(--hairline); color: var(--peach); }
+.np-top .lbl { color: var(--readout); }
+.chip { font: 11px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; padding: 5px 8px; border: var(--hairline); color: var(--soft); }
 .chip:empty { display: none; }
-.chip.hot { color: var(--glass); background: var(--pink); border-color: var(--pink); }
+.chip.hot { color: var(--glass); background: var(--hot); border-color: var(--hot); }
 .chip.right { margin-left: auto; }
 .title {
-  margin: 0; font: 400 clamp(22px, 3.9cqw, 42px)/1.12 var(--display); color: var(--orange); text-shadow: var(--glow);
+  margin: 0; font: 400 clamp(22px, 3.9cqw, 42px)/1.12 var(--display); color: var(--accent); text-shadow: var(--glow);
   text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .artist { margin: 6px 0 0; font-size: clamp(14px, 1.7cqw, 18px); color: var(--paper); min-height: 1.5em; overflow-wrap: anywhere; }
@@ -125,10 +222,10 @@ button { font: inherit; color: inherit; }
 .clock .of { font-size: clamp(14px, 1.9cqw, 20px); opacity: .75; }
 .bar {
   grid-column: 1 / -1; height: 10px; margin-top: 10px; --p: 0%;
-  background: linear-gradient(90deg, var(--orange) var(--p), var(--ghost) var(--p));
+  background: linear-gradient(90deg, var(--accent) var(--p), var(--ghost) var(--p));
   -webkit-mask: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px);
   mask: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px);
-  filter: drop-shadow(0 0 4px #ff8a0080);
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 50%, transparent));
 }
 
 .scope { position: relative; margin-top: clamp(12px, 2cqw, 20px); border-top: var(--hairline); }
@@ -137,15 +234,15 @@ button { font: inherit; color: inherit; }
   position: absolute; inset: 0; display: grid; place-items: center; background: none; border: 0; cursor: pointer; width: 100%;
   font: 400 clamp(15px, 2.4cqw, 24px)/1 var(--display); letter-spacing: .16em; color: var(--paper); text-shadow: 0 0 14px #000, 0 0 30px #000;
 }
-.attract span { padding: 12px 18px; background: #0a0806d9; border: var(--hairline); animation: blink 1.7s steps(1) infinite; }
+.attract span { padding: 12px 18px; background: color-mix(in srgb, var(--glass) 85%, transparent); border: var(--hairline); animation: blink 1.7s steps(1) infinite; }
 @keyframes blink { 70% { opacity: 0; } }
 .attract[hidden] { display: none; }
 
 .vu { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: center; border-top: var(--hairline); padding-top: 12px; }
-.vu .ch { font: 12px/1 var(--display); color: var(--orange); }
+.vu .ch { font: 12px/1 var(--display); color: var(--readout); }
 #vu { display: block; width: 100%; height: 34px; grid-row: 1 / 3; grid-column: 2; }
 .vu .scale { grid-column: 2; display: flex; justify-content: space-between; font: 10px/1 var(--mono); color: var(--quiet); letter-spacing: .06em; }
-.vu .scale b { font-weight: 400; color: var(--pink); }
+.vu .scale b { font-weight: 400; color: var(--hot); }
 
 /* a cue from the server (see "Cues" in the README) knocks the picture about for a moment */
 .glass.cue { animation: hijack 1.5s steps(2) 1; }
@@ -162,61 +259,62 @@ button { font: inherit; color: inherit; }
 .deck { display: flex; flex-wrap: wrap; align-items: center; gap: 16px clamp(16px, 3cqw, 34px); border-top: var(--hairline); border-bottom: var(--hairline); }
 .key {
   display: inline-flex; align-items: center; gap: 10px; cursor: pointer; white-space: nowrap;
-  border: 1px solid #ff8a0066; background: linear-gradient(180deg, #262626, #161616); color: var(--quiet);
+  border: 1px solid color-mix(in srgb, var(--line) 40%, transparent); background: linear-gradient(180deg, var(--key-hi), var(--key-lo)); color: var(--quiet);
   font: 11px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; padding: 11px 13px;
   box-shadow: 0 3px 0 #000, inset 0 1px 0 #ffffff14; transition: transform .06s, box-shadow .06s, color .15s;
 }
-.key:hover { color: var(--paper); border-color: var(--orange); }
+.key:hover { color: var(--paper); border-color: var(--line); }
 .key:active { transform: translateY(2px); box-shadow: 0 1px 0 #000, inset 0 1px 0 #ffffff14; }
-.key .led { width: 7px; height: 7px; background: #ff8a0030; }
-.key[aria-pressed="true"] { color: var(--orange); border-color: var(--orange); }
-.key[aria-pressed="true"] .led { background: var(--orange); box-shadow: 0 0 8px var(--orange); }
+.key .led { width: 7px; height: 7px; background: color-mix(in srgb, var(--readout) 19%, transparent); }
+.key[aria-pressed="true"] { color: var(--readout); border-color: var(--readout); }
+.key[aria-pressed="true"] .led { background: var(--readout); box-shadow: 0 0 8px var(--readout); }
 .key.play {
   font: 400 16px/1 var(--display); letter-spacing: .12em; padding: 16px 24px 16px 20px; gap: 14px; min-width: 150px;
-  color: var(--ink-2); background: var(--orange); border-color: var(--orange);
-  box-shadow: 0 4px 0 #8a4a00, 0 0 26px #ff8a0055;
+  color: var(--ink-2); background: var(--accent); border-color: var(--accent);
+  box-shadow: 0 4px 0 var(--accent-lo), 0 0 26px color-mix(in srgb, var(--accent) 33%, transparent);
 }
-.key.play:hover { background: #ffa033; color: var(--ink-2); }
-.key.play:active { transform: translateY(3px); box-shadow: 0 1px 0 #8a4a00, 0 0 26px #ff8a0055; }
+.key.play:hover { background: var(--accent-hi); color: var(--ink-2); }
+.key.play:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--accent-lo), 0 0 26px color-mix(in srgb, var(--accent) 33%, transparent); }
 .key.play .ico { width: 14px; height: 16px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
-.key.play.on { background: linear-gradient(180deg, #262626, #161616); color: var(--orange); box-shadow: 0 4px 0 #000, 0 0 26px #ff8a0033; }
+.key.play.on { background: linear-gradient(180deg, var(--key-hi), var(--key-lo)); color: var(--accent); box-shadow: 0 4px 0 #000, 0 0 26px color-mix(in srgb, var(--accent) 20%, transparent); }
 .key.play.on .ico { clip-path: none; height: 14px; }
 .state { display: grid; gap: 7px; min-width: 96px; }
-.state strong { font: 400 14px/1 var(--display); letter-spacing: .1em; color: var(--orange); }
+.state strong { font: 400 14px/1 var(--display); letter-spacing: .1em; color: var(--readout); }
 .state strong.idle { color: var(--quiet); }
 .vol { display: flex; align-items: center; gap: 12px; flex: 1 1 220px; min-width: 200px; }
 .volbar { position: relative; flex: 1; height: 22px; }
 .volbar .track {
   position: absolute; inset: 0; --v: 80%;
-  background: linear-gradient(90deg, var(--orange) var(--v), var(--ghost) var(--v));
+  background: linear-gradient(90deg, var(--accent) var(--v), var(--ghost) var(--v));
   -webkit-mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 10px);
   mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 10px);
 }
 .volbar input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .volbar:focus-within { outline: 2px solid var(--paper); outline-offset: 4px; }
-.vol output { font: 13px/1 var(--mono); color: var(--orange); width: 3ch; text-align: right; }
+.vol output { font: 13px/1 var(--mono); color: var(--readout); width: 3ch; text-align: right; }
 .modes { display: flex; flex-wrap: wrap; gap: 8px; }
+.themes .swatch { width: 7px; height: 7px; background: var(--sw); box-shadow: 0 0 6px var(--sw); }
 
 /* ---------- lower panels ---------- */
 .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: clamp(14px, 2.6cqw, 28px); }
-.panel h2 { margin: 0 0 12px; display: flex; align-items: baseline; gap: 12px; font: 400 17px/1 var(--display); letter-spacing: .08em; color: var(--orange); text-transform: uppercase; }
+.panel h2 { margin: 0 0 12px; display: flex; align-items: baseline; gap: 12px; font: 400 17px/1 var(--display); letter-spacing: .08em; color: var(--readout); text-transform: uppercase; }
 .panel h2 small { margin-left: auto; }
 .list { list-style: none; margin: 0; padding: 0; border-top: var(--hairline); }
-.list li { display: flex; align-items: baseline; gap: 14px; padding: 10px 0; border-bottom: 1px solid #ff8a0026; min-width: 0; }
-.list .n { font: 12px/1 var(--mono); color: var(--orange); flex: none; width: 3.2ch; }
+.list li { display: flex; align-items: baseline; gap: 14px; padding: 10px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 15%, transparent); min-width: 0; }
+.list .n { font: 12px/1 var(--mono); color: var(--readout); flex: none; width: 3.2ch; }
 .list .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.list .a { font: 14px/1 var(--mono); color: var(--amber); flex: none; }
-.list li.first .t { color: var(--orange); }
+.list .a { font: 14px/1 var(--mono); color: var(--accent-2); flex: none; }
+.list li.first .t { color: var(--accent); }
 .list li.empty { opacity: .22; }
 .scores .t { font-family: var(--display); font-size: 14px; letter-spacing: .06em; text-transform: uppercase; }
-.scores li:nth-child(1) .t, .scores li:nth-child(1) .a { color: var(--pink); text-shadow: 0 0 10px #ff3d8b80; }
+.scores li:nth-child(1) .t, .scores li:nth-child(1) .a { color: var(--hot); text-shadow: 0 0 10px color-mix(in srgb, var(--hot) 50%, transparent); }
 .coin { display: inline-block; margin-top: 14px; font: 400 13px/1 var(--display); letter-spacing: .16em; color: var(--paper); text-decoration: none; animation: blink 1.7s steps(1) infinite; }
-.coin:hover { color: var(--orange); animation: none; }
+.coin:hover { color: var(--accent); animation: none; }
 
 .feeds { display: grid; gap: 8px; border-top: var(--hairline); }
 .feed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
 .feed .lbl { width: 15ch; }
-.feed code { flex: 1 1 240px; min-width: 0; font: 12px/1.4 var(--mono); color: var(--peach); background: var(--glass); border: 1px solid #ff8a0026; padding: 7px 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feed code { flex: 1 1 240px; min-width: 0; font: 12px/1.4 var(--mono); color: var(--soft); background: var(--glass); border: 1px solid color-mix(in srgb, var(--line) 15%, transparent); padding: 7px 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .key.small { padding: 8px 10px; box-shadow: 0 2px 0 #000, inset 0 1px 0 #ffffff14; }
 [hidden] { display: none !important; }
 
@@ -228,9 +326,165 @@ button { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .attract span, .coin, .lamp.on i, .np.swap .title, .np.swap .artist, .glass.cue { animation: none; }
 }
+
+/* Finals: after THE FINALS (Embark Studios) as of 2024-25. Its brand palette (red #D21F3C, yellow
+   #F7BB2B, white #E5E6E8, black #1D1A20) and typeface (Saira, condensed and extra-condensed,
+   bold italic); a game-show broadcast look of red header bars, slanted tags and cash in yellow. */
+:root[data-theme="finals"] {
+  --accent: #d21f3c;
+  --accent-2: #f7bb2b;
+  --hot: #ff3352;
+  --peak: #ffffff;
+  --soft: #e5e6e8;
+  --accent-hi: #e8304d;
+  --accent-lo: #6e0b1c;
+  --line: #e5e6e8;
+  --readout: #f7bb2b;
+  --meter-low: #d21f3c; --meter-mid: #ff6b7f; --meter-top: #f7bb2b;
+  --sky-low: #d21f3c;
+  --sky-high: #d21f3c;
+  --sun-1: #f7bb2b; --sun-2: #d21f3c; --sun-3: #3a0a14;
+  --floor: #d21f3c;
+  --ink: #1d1a20;
+  --ink-2: #131116;
+  --ink-hi: #242028;
+  --ink-lo: #18151b;
+  --key-hi: #2a262f;
+  --key-lo: #1a171d;
+  --glass: #0d0b0f;
+  --paper: #e5e6e8;
+  --quiet: #9a96a0;
+  --hairline: 1px solid color-mix(in srgb, var(--line) 16%, transparent);
+  --ghost: color-mix(in srgb, var(--accent) 18%, transparent);
+  --glow: none;
+  --display: 'Saira', sans-serif;
+  --body: 'Saira', system-ui, sans-serif;
+}
+:root[data-theme="finals"] body {
+  font-stretch: 87.5%;
+  background-image:
+    radial-gradient(90% 60% at 0% 110%, color-mix(in srgb, var(--sky-low) 22%, transparent), transparent 60%),
+    repeating-linear-gradient(-55deg, #ffffff05 0 2px, transparent 2px 16px);
+  background-size: auto, auto;
+  background-position: 0 0, 0 0;
+}
+:root[data-theme="finals"] .rack { border-color: var(--accent); box-shadow: 0 30px 80px #000c; }
+/* the display type: extra-condensed, heavy, italic, upper case */
+:root[data-theme="finals"] :is(.logo, .title, .panel h2, .key.play, .state strong, .lamp, .attract, .coin, .scores .t, .vu .ch) {
+  font-family: 'Saira', sans-serif; font-style: italic; font-weight: 800; font-stretch: 62.5%; text-transform: uppercase; letter-spacing: .02em;
+}
+:root[data-theme="finals"] .logo { transform: none; font-size: clamp(34px, 6.4cqw, 60px); }
+:root[data-theme="finals"] .logo b { color: var(--accent); font-weight: 800; }
+:root[data-theme="finals"] .lamp { font-size: 16px; padding: 7px 18px 6px; letter-spacing: .06em; }
+:root[data-theme="finals"] .state strong { font-size: 20px; }
+:root[data-theme="finals"] .title { color: var(--paper); font-size: clamp(30px, 5.2cqw, 56px); line-height: 1; text-shadow: 3px 3px 0 var(--accent); }
+:root[data-theme="finals"] .artist { font-weight: 600; font-size: clamp(16px, 1.9cqw, 20px); color: var(--quiet); text-transform: uppercase; letter-spacing: .04em; }
+:root[data-theme="finals"] :is(.lbl, .chip, .key) { font-family: 'Saira', sans-serif; font-weight: 700; font-stretch: 75%; font-size: 13px; letter-spacing: .1em; }
+/* slanted tags and keys */
+:root[data-theme="finals"] :is(.key, .chip, .lamp) { clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); border-radius: 0; }
+:root[data-theme="finals"] .key[aria-pressed="true"] { background: var(--paper); color: var(--ink-2); border-color: var(--paper); }
+:root[data-theme="finals"] .key[aria-pressed="true"] .led { background: var(--accent); box-shadow: none; }
+:root[data-theme="finals"] .key.play { color: var(--paper); font-size: 24px; padding: 12px 30px 12px 26px; box-shadow: none; clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%); }
+:root[data-theme="finals"] .key.play.on { background: var(--paper); color: var(--accent); }
+:root[data-theme="finals"] .chip.hot, :root[data-theme="finals"] .lamp.on { color: var(--paper); background: var(--accent); border-color: var(--accent); box-shadow: none; text-shadow: none; }
+:root[data-theme="finals"] .lamp.on i { background: var(--paper); box-shadow: none; }
+:root[data-theme="finals"] .np-top .lbl { color: var(--accent-2); }
+/* section heads as red broadcast bars */
+:root[data-theme="finals"] .panel h2 {
+  color: var(--paper); background: var(--accent); font-size: 26px; padding: 6px 22px 4px 12px;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+:root[data-theme="finals"] .panel h2 small { color: var(--paper); opacity: .8; }
+:root[data-theme="finals"] .list .t { font-weight: 600; font-size: 17px; }
+:root[data-theme="finals"] .list .a { font-family: 'Saira', sans-serif; font-style: italic; font-weight: 800; font-stretch: 75%; font-size: 20px; }
+:root[data-theme="finals"] .scores .t { font-size: 20px; }
+:root[data-theme="finals"] .scores li:nth-child(1) .t, :root[data-theme="finals"] .scores li:nth-child(1) .a { color: var(--accent-2); text-shadow: none; }
+:root[data-theme="finals"] .feed code { font-family: var(--mono); }
+
+/* PC Gamer: RGB everything. Every colour token hangs off --hue, which spins round the colour
+   wheel, so the whole page cycles in step; the frame and the display get spinning rainbow
+   borders, and the visualizers paint a moving rainbow of their own (see rgbFill). */
+@property --hue { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --spin { syntax: '<angle>'; inherits: true; initial-value: 0deg; }
+@keyframes rgb-hue { to { --hue: 360; } }
+@keyframes rgb-spin { to { --spin: 360deg; } }
+@keyframes rgb-slide { to { background-position: 200% 0; } }
+:root[data-theme="rgb"] {
+  animation: rgb-hue 8s linear infinite, rgb-spin 3s linear infinite;
+  --rainbow: #ff0040, #ff8a00, #ffe600, #2bff4a, #00e5ff, #2a5bff, #c400ff, #ff0040;
+  --accent: hsl(var(--hue) 100% 60%);
+  --accent-2: hsl(calc(var(--hue) + 120) 100% 62%);
+  --hot: hsl(calc(var(--hue) + 240) 100% 64%);
+  --peak: #ffffff;
+  --soft: hsl(calc(var(--hue) + 180) 90% 75%);
+  --accent-hi: hsl(var(--hue) 100% 70%);
+  --accent-lo: hsl(var(--hue) 100% 22%);
+  --line: hsl(calc(var(--hue) + 60) 100% 58%);
+  --readout: hsl(calc(var(--hue) + 180) 100% 62%);
+  --meter-low: #ff0040; --meter-mid: #2bff4a; --meter-top: #2a5bff;
+  --sky-low: hsl(calc(var(--hue) + 300) 100% 55%);
+  --sky-high: hsl(calc(var(--hue) + 120) 100% 55%);
+  --sun-1: #ffe600; --sun-2: #ff0040; --sun-3: #c400ff;
+  --floor: #00e5ff;
+  --ink: #0e0e14;
+  --ink-2: #07070b;
+  --ink-hi: #15151d;
+  --ink-lo: #0b0b10;
+  --key-hi: #1d1d27;
+  --key-lo: #101016;
+  --glass: #040407;
+  --paper: #f4f4ff;
+  --quiet: #9a9ab0;
+  --hairline: 1px solid color-mix(in srgb, var(--line) 40%, transparent);
+  --ghost: #ffffff14;
+}
+:root[data-theme="rgb"] body {
+  background-image:
+    radial-gradient(110% 55% at 50% 110%, color-mix(in srgb, var(--sky-low) 26%, transparent), transparent 62%),
+    radial-gradient(80% 40% at 50% -10%, color-mix(in srgb, var(--sky-high) 16%, transparent), transparent 70%),
+    linear-gradient(color-mix(in srgb, var(--line) 12%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--line) 12%, transparent) 1px, transparent 1px);
+}
+/* spinning rainbow borders: the gradient sits under the padding box, and a blurred copy
+   behind the frame gives it the case-lighting glow */
+:root[data-theme="rgb"] :is(.rack, .glass) {
+  border-color: transparent;
+  background:
+    linear-gradient(var(--ink), var(--ink)) padding-box,
+    conic-gradient(from var(--spin), var(--rainbow)) border-box;
+}
+:root[data-theme="rgb"] .glass { background: linear-gradient(var(--glass), var(--glass)) padding-box, conic-gradient(from calc(var(--spin) * -1), var(--rainbow)) border-box; border-width: 2px; }
+:root[data-theme="rgb"] .rack { position: relative; box-shadow: none; }   /* no isolation, so the glow below stays behind the frame */
+:root[data-theme="rgb"] .rack::before {
+  content: ""; position: absolute; inset: -3px; z-index: -1; border-radius: inherit; pointer-events: none;
+  background: conic-gradient(from var(--spin), var(--rainbow)); filter: blur(22px); opacity: .75;
+}
+/* rainbow text that slides along */
+:root[data-theme="rgb"] :is(.logo b, .title, .panel h2) {
+  background: linear-gradient(90deg, var(--rainbow)) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text;
+  color: transparent; text-shadow: none; animation: rgb-slide 4s linear infinite;
+}
+:root[data-theme="rgb"] .panel h2 small { -webkit-text-fill-color: var(--quiet); }
+:root[data-theme="rgb"] .title { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 45%, transparent)); }
+:root[data-theme="rgb"] .key.play { background: linear-gradient(90deg, var(--rainbow)) 0 0 / 200% 100%; border-color: transparent; color: #07070b; animation: rgb-slide 3s linear infinite; box-shadow: 0 4px 0 #000, 0 0 26px color-mix(in srgb, var(--accent) 50%, transparent); }
+:root[data-theme="rgb"] .key.play.on { color: var(--paper); background: linear-gradient(180deg, var(--key-hi), var(--key-lo)); animation: none; }
+:root[data-theme="rgb"] .bar { background: linear-gradient(90deg, transparent var(--p), #1c1c26 var(--p)), linear-gradient(90deg, var(--rainbow)); filter: none; }   /* the unlit part must be opaque, or the rainbow shows through */
+:root[data-theme="rgb"] .volbar .track { background: linear-gradient(90deg, transparent var(--v), #1c1c26 var(--v)), linear-gradient(90deg, var(--rainbow)); }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="rgb"], :root[data-theme="rgb"] * { animation: none !important; }
+}
 </style>
 </head>
 <body>
+<script>
+// The theme goes on before the page draws, so a synthwave listener never sees an orange flash.
+// ?theme=synthwave (or overdrive) picks one for a link; otherwise the last one chosen here.
+(function () {
+  let t = new URLSearchParams(location.search).get('theme');
+  try { t = t || localStorage.getItem('radio.theme'); } catch (e) {}
+  if (['synthwave', 'overdrive', 'finals', 'rgb'].includes(t)) document.documentElement.dataset.theme = t;
+})();
+</script>
 <!--RADIO_CONFIG-->
 <main class="rack">
   <header class="plate pad">
@@ -288,6 +542,13 @@ button { font: inherit; color: inherit; }
       <button class="key" type="button" data-mode="mirror"><span class="led"></span>Mirror</button>
       <button class="key" type="button" data-mode="scope"><span class="led"></span>Scope</button>
       <button class="key" type="button" data-mode="sunset"><span class="led"></span>Sunset</button>
+    </div>
+    <div class="modes themes" id="themes" role="group" aria-label="Theme">
+      <button class="key" type="button" data-theme="arcade"><span class="swatch" style="--sw:#ff8a00"></span>Fennian</button>
+      <button class="key" type="button" data-theme="synthwave"><span class="swatch" style="--sw:#ff2ec4"></span>Synthwave</button>
+      <button class="key" type="button" data-theme="overdrive"><span class="swatch" style="--sw:#ff2416"></span>Overdrive</button>
+      <button class="key" type="button" data-theme="finals"><span class="swatch" style="--sw:#d21f3c"></span>Finals</button>
+      <button class="key" type="button" data-theme="rgb"><span class="swatch" style="--sw:#fff; background: conic-gradient(#ff0040, #ffe600, #2bff4a, #00e5ff, #c400ff, #ff0040)"></span>PC Gamer</button>
     </div>
   </section>
 
@@ -556,7 +817,25 @@ function tick() {
 // layer (the unlit segments or graticule, drawn once per resize) with a blurred copy for
 // the tube glow. With no audio to read (paused, or no Web Audio) the modes idle on a slow
 // wave at half brightness.
-const C = { orange: '#ff8a00', amber: '#ffc233', pink: '#ff3d8b', cyan: '#5ef1ff', ghost: 'rgba(255,138,0,0.085)' };
+// The canvas cannot use CSS variables, so readTheme copies the theme's tokens into C, and
+// runs again whenever the theme changes.
+const C = {};
+const probe = document.createElement('canvas').getContext('2d');
+function readTheme() {
+  const css = getComputedStyle(document.documentElement);
+  const get = name => css.getPropertyValue(name).trim();
+  // Role tokens may point at another token (--line: var(--accent)); follow them to the colour.
+  const hex = name => { let v = get(name); for (let i = 0; i < 4 && v.startsWith('var('); i++) v = get(v.slice(4, -1).trim()); return v; };
+  const norm = c => { probe.fillStyle = '#000'; probe.fillStyle = c; return probe.fillStyle; };   // any CSS colour -> #rrggbb
+  const fade = (hex, a) => { const n = parseInt(norm(hex).slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+  C.rgb = document.documentElement.dataset.theme === 'rgb';
+  Object.assign(C, {
+    accent: get('--accent'), low: hex('--meter-low'), mid: hex('--meter-mid'), top: hex('--meter-top'), peak: get('--peak'),
+    sun1: get('--sun-1'), sun2: get('--sun-2'), sun3: get('--sun-3'), floor: get('--floor'),
+    ghost: fade(hex('--meter-low'), 0.085), grid: fade(hex('--line'), 0.13), tick: fade(hex('--line'), 0.3), star: fade(get('--paper'), 0.35),
+  });
+}
+readTheme();
 const cv = $('viz'), cx = cv.getContext('2d');
 const lit = document.createElement('canvas'), lg = lit.getContext('2d');
 const ghost = document.createElement('canvas'), gg = ghost.getContext('2d');
@@ -594,14 +873,20 @@ function fillBank(b, an, buf, n, dt, t, phase) {
   }
 }
 
-const zone = f => (f > 0.86 ? C.pink : f > 0.66 ? C.amber : C.orange);
+const zone = f => (f > 0.86 ? C.top : f > 0.66 ? C.mid : C.low);
 // One block of segmented bars. o: { x, w, cols, rows, base, dir (-1 grows up, 1 grows down),
 // seg, gap, pick(col) -> bar index, bank (omit to draw every segment, for the ghost layer) }
+// PC Gamer: a rainbow across the bars that slides along with time, instead of level zones.
+function rgbFill(g, x0, x1) {
+  const grad = g.createLinearGradient(x0, 0, x1, 0), shift = (performance.now() / 4000) % 1;
+  for (let i = 0; i <= 12; i++) grad.addColorStop(i / 12, `hsl(${((i / 12 - shift) * 360 + 720) % 360} 100% 58%)`);
+  return grad;
+}
 function drawBars(g, o) {
   const pitch = o.w / o.cols, bw = Math.max(2, pitch - Math.max(2, pitch * 0.2)), step = o.seg + o.gap;
   for (let r = 0; r < o.rows; r++) {
     const y = o.dir < 0 ? o.base - (r + 1) * step + o.gap : o.base + r * step;
-    g.fillStyle = o.bank ? zone(r / (o.rows - 1)) : C.ghost;
+    g.fillStyle = !o.bank ? C.ghost : C.rgb ? rgbFill(g, o.x, o.x + o.w) : zone(r / (o.rows - 1));
     g.beginPath();
     for (let c = 0; c < o.cols; c++) {
       if (!o.bank || Math.round(o.bank.v[o.pick(c)] * o.rows) > r) g.rect(o.x + c * pitch, y, bw, o.seg);
@@ -609,7 +894,7 @@ function drawBars(g, o) {
     g.fill();
   }
   if (!o.bank) return;
-  g.fillStyle = C.cyan;
+  g.fillStyle = C.peak;
   g.beginPath();
   for (let c = 0; c < o.cols; c++) {
     const r = Math.min(o.rows - 1, Math.round(o.bank.p[o.pick(c)] * o.rows));
@@ -654,11 +939,11 @@ const MODES = {
     persist: true,
     layout() {},
     ghost(g) {
-      g.strokeStyle = 'rgba(255,138,0,0.13)'; g.lineWidth = 1; g.beginPath();
+      g.strokeStyle = C.grid; g.lineWidth = 1; g.beginPath();
       for (let i = 1; i < 10; i++) { const x = Math.round(W * i / 10) + 0.5; g.moveTo(x, 0); g.lineTo(x, H); }
       for (let i = 1; i < 6; i++) { const y = Math.round(H * i / 6) + 0.5; g.moveTo(0, y); g.lineTo(W, y); }
       g.stroke();
-      g.strokeStyle = 'rgba(255,138,0,0.3)'; g.beginPath();
+      g.strokeStyle = C.tick; g.beginPath();
       for (let i = 0; i <= 50; i++) { const x = W * i / 50; g.moveTo(x, H / 2 - 3); g.lineTo(x, H / 2 + 3); }
       g.stroke();
     },
@@ -670,7 +955,7 @@ const MODES = {
         anMix.getFloatTimeDomainData(tMix);
         for (let i = 1; i < tMix.length - n; i++) if (tMix[i - 1] < 0 && tMix[i] >= 0) { start = i; break; }   // hold the trace still
       }
-      g.strokeStyle = C.orange; g.lineWidth = 2; g.lineJoin = 'round'; g.beginPath();
+      g.strokeStyle = C.rgb ? rgbFill(g, 0, W) : C.accent; g.lineWidth = 2; g.lineJoin = 'round'; g.beginPath();
       for (let i = 0; i < n; i++) {
         const u = i / (n - 1);
         const s = live ? Math.max(-1, Math.min(1, tMix[start + i] * 1.6)) : 0.28 * Math.sin(u * 14 + t * 2.2) * Math.sin(u * 3.1 - t * 0.7);
@@ -689,7 +974,7 @@ const MODES = {
       L.left = side(0, c => c); L.right = side(W / 2, c => L.half - 1 - c);
     },
     ghost(g) {
-      g.fillStyle = 'rgba(242,239,233,0.35)';
+      g.fillStyle = C.star;
       for (let i = 0; i < 70; i++) { const s = Math.sin(i * 127.1) * 43758.5453, r = Math.sin(i * 311.7) * 24634.6345; g.fillRect((s - Math.floor(s)) * W, (r - Math.floor(r)) * L.hz * 0.9, 1.5, 1.5); }
     },
     draw(g, dt, t) {
@@ -703,7 +988,7 @@ const MODES = {
       g.save();
       g.beginPath(); g.rect(0, 0, W, hz); g.clip();
       const sun = g.createLinearGradient(0, hz - rad * 1.6, 0, hz);
-      sun.addColorStop(0, C.amber); sun.addColorStop(0.5, C.orange); sun.addColorStop(1, C.pink);
+      sun.addColorStop(0, C.sun1); sun.addColorStop(0.5, C.sun2); sun.addColorStop(1, C.sun3);
       g.fillStyle = sun; g.beginPath(); g.arc(cxm, hz - rad * 0.55, rad, 0, Math.PI * 2); g.fill();
       g.globalCompositeOperation = 'destination-out';
       for (let i = 0; i < 7; i++) {   // the slits, widening toward the horizon and drifting down
@@ -717,7 +1002,7 @@ const MODES = {
 
       // floor
       L.scroll = (L.scroll + dt * (0.18 + all * 1.1)) % 1;
-      g.strokeStyle = C.pink; g.lineWidth = 1.5; g.beginPath();
+      g.strokeStyle = C.floor; g.lineWidth = 1.5; g.beginPath();
       g.moveTo(0, hz + 0.5); g.lineTo(W, hz + 0.5);
       for (let i = -14; i <= 14; i++) { g.moveTo(cxm + i * W * 0.028, hz); g.lineTo(cxm + i * W * 0.2, H); }
       for (let i = 0; i < 9; i++) { const k = (i + L.scroll) / 9, y = hz + (H - hz) * k * k; g.moveTo(0, y); g.lineTo(W, y); }
@@ -745,7 +1030,7 @@ function drawVu(dt, t) {
     const y = ch ? h - rowH : 0, on = Math.round(vu.v[ch] * n), peak = Math.round(vu.p[ch] * n) - 1;
     vx.globalAlpha = live ? 1 : 0.5;
     for (let i = 0; i < n; i++) {
-      vx.fillStyle = i < on || i === peak ? zone(i / (n - 1) * 0.99 + (i >= n - 3 ? 0.2 : 0)) : C.ghost;
+      vx.fillStyle = !(i < on || i === peak) ? C.ghost : C.rgb ? `hsl(${(i / n * 300 - t * 90 + 3600) % 360} 100% 58%)` : zone(i / (n - 1) * 0.99 + (i >= n - 3 ? 0.2 : 0));
       vx.fillRect(i * pitch, y, bw, rowH);
     }
     vx.globalAlpha = 1;
@@ -775,6 +1060,16 @@ function setMode(m) {
   if (W) buildGhost();
 }
 for (const b of $('modes').children) b.onclick = () => setMode(b.dataset.mode);
+
+function setTheme(t) {
+  const theme = ['synthwave', 'overdrive', 'finals', 'rgb'].includes(t) ? t : 'arcade';
+  if (theme === 'arcade') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme;
+  store.set('radio.theme', theme);
+  for (const b of $('themes').children) b.setAttribute('aria-pressed', String(b.dataset.theme === theme));
+  readTheme();
+  if (W) buildGhost();
+}
+for (const b of $('themes').children) b.onclick = () => setTheme(b.dataset.theme);
 
 let lastTs = 0;
 function frame(ts) {
@@ -812,6 +1107,7 @@ function frame(ts) {
 function start() {
   attachStream();
   setMode(store.get('radio.viz', 'spectrum'));
+  setTheme(document.documentElement.dataset.theme || 'arcade');
   new ResizeObserver(resize).observe(cv);
   resize();
   requestAnimationFrame(frame);
