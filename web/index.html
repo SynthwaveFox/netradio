@@ -235,9 +235,25 @@ button { font: inherit; color: inherit; }
   position: absolute; inset: 0; display: grid; place-items: center; background: none; border: 0; cursor: pointer; width: 100%;
   font: 400 clamp(15px, 2.4cqw, 24px)/1 var(--display); letter-spacing: .16em; color: var(--paper); text-shadow: 0 0 14px #000, 0 0 30px #000;
 }
-.attract span { padding: 12px 18px; background: color-mix(in srgb, var(--glass) 85%, transparent); border: var(--hairline); animation: blink 1.7s steps(1) infinite; }
+.attract > span { padding: 12px 18px; background: color-mix(in srgb, var(--glass) 85%, transparent); border: var(--hairline); animation: blink 1.7s steps(1) infinite; }
 @keyframes blink { 70% { opacity: 0; } }
 .attract[hidden] { display: none; }
+/* Tuning: pressed play, no sound yet (or a stall mid-stream). The prompt turns into a
+   steady "TUNING IN" with a sweeping search bar so nobody presses play again. */
+.attract .tune { display: none; }
+.attract.tuning { cursor: progress; }
+.attract em { font-style: normal; }
+.attract.tuning > span { animation: none; display: grid; gap: 12px; justify-items: center; color: var(--accent); text-shadow: var(--glow); border-color: var(--accent); }
+.attract.tuning .tune { display: block; }
+.attract .dots i { display: inline-block; width: .32em; animation: dot 1.2s steps(1) infinite; }
+.attract .dots i:nth-child(2) { animation-delay: .2s; }
+.attract .dots i:nth-child(3) { animation-delay: .4s; }
+@keyframes dot { 0%, 100% { opacity: 0; } 30% { opacity: 1; } }
+.attract .seek { width: min(260px, 50vw); height: 8px;
+  background: var(--ghost); position: relative; overflow: hidden;
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 10px); mask: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 10px); }
+.attract .seek::before { content: ""; position: absolute; top: 0; bottom: 0; width: 22%; background: var(--accent); box-shadow: 0 0 10px var(--accent); animation: seek 1.4s ease-in-out infinite alternate; }
+@keyframes seek { from { left: 0; } to { left: 78%; } }
 
 .vu { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: center; border-top: var(--hairline); padding-top: 12px; }
 .vu .ch { font: 12px/1 var(--display); color: var(--readout); }
@@ -325,7 +341,9 @@ button { font: inherit; color: inherit; }
   .key.play { flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .attract span, .coin, .lamp.on i, .np.swap .title, .np.swap .artist, .glass.cue { animation: none; }
+  .attract .dots i { animation: none; opacity: 1; }
+  .attract .seek::before { animation: none; left: 0; width: 100%; opacity: .6; }
+  .attract > span, .coin, .lamp.on i, .np.swap .title, .np.swap .artist, .glass.cue { animation: none; }
 }
 
 /* Finals: after THE FINALS (Embark Studios) as of 2024-25. Its brand palette (red #D21F3C, yellow
@@ -520,7 +538,7 @@ button { font: inherit; color: inherit; }
       </div>
       <div class="scope">
         <canvas id="viz" aria-hidden="true"></canvas>
-        <button class="attract" id="attract" type="button"><span>&#9654; PRESS PLAY TO TUNE IN</span></button>
+        <button class="attract" id="attract" type="button"><span><b class="idle-text">&#9654; PRESS PLAY TO TUNE IN</b><b class="tune"><em id="tuneText">TUNING IN</em><span class="dots"><i>.</i><i>.</i><i>.</i></span></b><i class="tune seek"></i></span></button>
       </div>
       <div class="vu" aria-hidden="true">
         <span class="ch">L</span><canvas id="vu"></canvas>
@@ -692,9 +710,18 @@ function initAudio() {
 
 const playBtn = $('playBtn'), stateEl = $('state'), vol = $('vol');
 function setState(text, idle) { stateEl.textContent = text; stateEl.classList.toggle('idle', !!idle); }
+// Shown from the press until sound actually arrives, and again if the stream stalls.
+function setTuning(on, label) {
+  const a = $('attract');
+  a.classList.toggle('tuning', on);
+  a.querySelector('.idle-text').hidden = on;
+  if (on) { $('tuneText').textContent = label || 'TUNING IN'; a.hidden = false; }
+}
 function toggle() {
   if (player.paused) {
-    initAudio(); setState('TUNING');
+    initAudio(); setState('TUNING'); setTuning(true);
+    // The button becomes STOP straight away, so a second press cancels rather than retunes.
+    playBtn.classList.add('on'); $('playText').textContent = 'STOP';
     if (hls) {
       lag = tuneInLag;
       // Play means tune in live, not carry on from wherever the player was stopped.
@@ -702,15 +729,15 @@ function toggle() {
       if (edge != null && isFinite(edge) && player.currentTime < edge - 1) player.currentTime = edge;
     }
     else player.src = R.mount;   // a fresh connection, or a paused MP3 would resume from its old buffer
-    player.play().catch(() => setState('STANDBY', true));
+    player.play().catch(() => { setTuning(false); playBtn.classList.remove('on'); $('playText').textContent = 'PLAY'; setState('STANDBY', true); });
   }
   else player.pause();
 }
 playBtn.onclick = toggle;
-$('attract').onclick = toggle;
-player.onplaying = () => { playBtn.classList.add('on'); $('playText').textContent = 'STOP'; setState('LIVE'); $('attract').hidden = true; };
-player.onwaiting = () => { if (!player.paused) setState('BUFFERING'); };
-player.onpause = () => { playBtn.classList.remove('on'); $('playText').textContent = 'PLAY'; setState('STANDBY', true); $('attract').hidden = false; };
+$('attract').onclick = () => { if (!$('attract').classList.contains('tuning')) toggle(); };
+player.onplaying = () => { setTuning(false); playBtn.classList.add('on'); $('playText').textContent = 'STOP'; setState('LIVE'); $('attract').hidden = true; };
+player.onwaiting = () => { if (!player.paused) { setState('BUFFERING'); setTuning(true, 'BUFFERING'); } };
+player.onpause = () => { setTuning(false); playBtn.classList.remove('on'); $('playText').textContent = 'PLAY'; setState('STANDBY', true); $('attract').hidden = false; };
 function setVolume() {
   const v = vol.value / 100;
   if (gain) gain.gain.value = v * v; else player.volume = v;

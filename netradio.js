@@ -2307,7 +2307,12 @@ function serveStream(req, res, broadcaster) {
   res.flushHeaders();
 
   const l = broadcaster.add(res, wantsMeta);
-  logReq(req, 200, `(live stream, listeners=${broadcaster.listeners.size}${wantsMeta ? ', icy-metadata' : ''})`);
+  // Who it is, for the `listeners` command: the real client behind a proxy, what player it
+  // is, and whether it asked for a byte range (iOS opens with a small range probe).
+  l.remote = HlsAudience.clientIp(req);
+  l.ua = String(req.headers['user-agent'] || 'unknown').slice(0, 80);
+  l.range = req.headers.range || '';
+  logReq(req, 200, `(live stream, listeners=${broadcaster.listeners.size}${wantsMeta ? ', icy-metadata' : ''}${l.range ? `, range ${l.range}` : ''}, ua ${l.ua})`);
   res.on('close', () => {
     const secs = Math.round((Date.now() - l.connectedAt) / 1000);
     logInfo(`listener left ${l.remote} after ${secs}s (listeners=${broadcaster.listeners.size})`);
@@ -2353,7 +2358,7 @@ class HlsAudience {
 
   list() {
     this.prune();
-    return [...this.clients.values()].map(e => `${e.ip} ${e.ua.split(/[ /]/)[0]} (${Math.round((Date.now() - e.since) / 1000)}s, ${e.hits} reqs)`);
+    return [...this.clients.values()].map(e => `${e.ip} ${e.ua} (${Math.round((Date.now() - e.since) / 1000)}s, ${e.hits} reqs)`);
   }
 }
 
@@ -2838,7 +2843,7 @@ async function main() {
       return `${n ? `[${n.kind}] ${n.display} (${pos})` : '(silence)'} | next: ${s.next ? s.next.display : '-'} | listeners: ${broadcaster.listeners.size}`;
     },
     listeners: () => {
-      const mp3 = [...broadcaster.listeners].map(l => `${l.remote} (${Math.round((Date.now() - l.connectedAt) / 1000)}s)`);
+      const mp3 = [...broadcaster.listeners].map(l => `${l.remote} ${l.ua || '?'}${l.range ? ` [range ${l.range}]` : ''} (${Math.round((Date.now() - l.connectedAt) / 1000)}s)`);
       const hls = hlsAudience.list();
       if (!mp3.length && !hls.length) return 'no listeners';
       return [
