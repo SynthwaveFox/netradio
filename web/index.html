@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#111111">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23111'/%3E%3Cpath fill='%23ff8a00' d='M2 9h2v5H2zM5 5h2v9H5zM8 7h2v7H8zM11 2h2v12h-2z'/%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="/web/apple-touch-icon.png">
 <title>%STATION%</title>
 <!--
   The station's web player. netradio.js serves this file at / and swaps in two things:
@@ -574,6 +575,9 @@ button { font: inherit; color: inherit; }
 <script>
 'use strict';
 const R = window.RADIO || {};
+// Lock-screen / Now Playing artwork (web/artwork-*.png). Absolute URLs, which Safari is
+// happiest with.
+const ARTWORK = [256, 512, 1024].map(px => ({ src: new URL('/web/artwork-' + px + '.png', location.href).href, sizes: px + 'x' + px, type: 'image/png' }));
 const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
 
@@ -780,7 +784,9 @@ async function poll() {
       $('kind').textContent = n && n.kind !== 'song' ? (KIND_LABELS[n.kind] || n.kind) : '';
       $('np').classList.remove('swap'); void $('np').offsetWidth; $('np').classList.add('swap');
       if (n && 'mediaSession' in navigator && window.MediaMetadata) {
-        navigator.mediaSession.metadata = new MediaMetadata({ title: split ? n.title : n.display, artist: split ? n.artist : R.name, album: R.name });
+        // Without artwork iOS shows a blank grey square on the lock screen and in Control
+        // Centre. It wants a raster image at a real URL (no SVG), so give it the station art.
+        navigator.mediaSession.metadata = new MediaMetadata({ title: split ? n.title : n.display, artist: split ? n.artist : R.name, album: R.name, artwork: ARTWORK });
       }
     }
     seg($('duration'), n && n.duration ? fmt(n.duration) : ' -:--');
