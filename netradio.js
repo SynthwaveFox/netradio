@@ -979,7 +979,10 @@ class TrackSource {
   read(n) {
     if (this.endBytes !== null && this.startRequested) {
       const left = this.endBytes - this.position;
-      if (left <= 0) { if (!this.done) this.cutAtEnd(); return null; }
+      // Drop whatever is buffered past the end too: the decoder has often finished already
+      // (the trimmed silence fits in the read-ahead), and leftover bytes would keep this
+      // item from ever counting as finished.
+      if (left <= 0) { if (!this.done || this.length) this.cutAtEnd(); return null; }
       n = Math.min(n, left);
     }
     if (this.length === 0) return null;
@@ -1119,6 +1122,17 @@ class Encoder extends EventEmitter {
 // ---------------------------------------------------------------------------
 // Playout: the single shared playhead
 // ---------------------------------------------------------------------------
+
+const STALL_SKIP_MS = 20000;
+
+// One line of decoder state for the stall watchdog.
+function describeSource(label, t) {
+  if (!t) return `${label}: none`;
+  const sec = b => (b === null || b === undefined ? '-' : (b / PCM_BPS).toFixed(2));
+  const proc = t.proc ? (t.proc.exitCode === null ? (t.proc.killed ? 'killed' : 'running') : `exited ${t.proc.exitCode}`) : 'none';
+  const seg = t.seg ? `lead ${t.seg.lead} rise ${t.seg.rise} fade ${t.seg.fade} end ${t.seg.end}` : 'unmeasured';
+  return `${label}: [${t.kind}] ${t.displayTitle} pos ${sec(t.position)}s endAt ${sec(t.endBytes)}s dur ${t.duration ?? '-'} buffered ${sec(t.length)}s done ${t.done} paused ${t.paused} started ${t.startRequested} decoder ${proc} (${seg})`;
+}
 
 class Playout extends EventEmitter {
   constructor(scheduler, encoder) {
@@ -1267,15 +1281,25 @@ class Playout extends EventEmitter {
       }
       const chunk = this.current.read(want);
       if (chunk) {
+        this.starvedSince = 0;
         out.push(this.mixOverlap(chunk));
         need -= chunk.length;
       } else if (this.current.finished) {
+        this.starvedSince = 0;
         this.advance();
       } else {
         // Decoder slower than real time: keep the clock honest with silence.
         this.underruns += 1;
         out.push(Buffer.alloc(need));
         need = 0;
+        // Watchdog: an item that gives nothing for this long is stuck, not slow. Say exactly
+        // what state it was in (so the cause can be found) and move on rather than air silence.
+        if (!this.starvedSince) this.starvedSince = Date.now();
+        else if (Date.now() - this.starvedSince > STALL_SKIP_MS) {
+          this.starvedSince = 0;
+          logWarn(`playout stuck for ${STALL_SKIP_MS / 1000}s, skipping. ${describeSource('current', this.current)} | ${describeSource('next', this.pending[0])} | overlap ${this.overlap ? `${this.overlap.plan.type} at ${(this.overlap.pos / PCM_BPS).toFixed(1)}s` : 'none'}`);
+          this.advance();
+        }
       }
     }
 
