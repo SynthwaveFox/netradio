@@ -136,6 +136,41 @@ HTTP: `POST /import?token=…&url=…&folder=…[&limit=N]`.
   from a logged-in browser to a file and set `YTDLP_COOKIES=/home/container/cookies.txt`.
 - Downloads run one at a time at low priority; expect ~10 s per track.
 
+### Segues: overlapping transitions
+
+Like a live DJ, the station overlaps what it can instead of playing items strictly back to back:
+
+| Transition | What happens |
+|---|---|
+| song → song | the next song starts where the old one's fade begins; the fade plays out underneath |
+| song → bumper / intro / time check | the voice talks over the fade, with the song ducked `TALKOVER_DUCK_DB` beneath it |
+| bumper / intro → song | the song starts under the last `SEGUE_INTO_SONG_SECONDS` of the voice (longer for a song with a slow fade-in), held `SEGUE_UNDER_VOICE_DB` down while the voice talks and brought up to full as it finishes |
+| voice → voice | back to back |
+
+Leading and trailing silence is trimmed off every file. A song that ends hard (no fade) has
+nothing to overlap, so it still plays to its last note before the next item starts.
+
+Each file is measured once from a coarse level envelope and cached in `segue-cache.json`
+(like the loudness cache; delete it to re-measure everything). A song's "fade" is where it
+drops and stays `SEGUE_FADE_DB` below its body; a voice never overlaps more than half of
+itself, so a short bumper gives a short talk-over. The console shows each hand-over on the
+`▶` line, e.g. `[talkover 2.2s]`. Exports use the same transitions. `SEGUE=0` turns it all off.
+
+Breaks (time checks, and anything queued with `bumper` / `cue` / `hourly play`) are decided a
+few seconds before the song ends rather than at the last sample, so the clip is ready to talk
+over the outro; queue one at least ~10 s before the end of a song to catch that break.
+
+| Var | Default | |
+|---|---|---|
+| `SEGUE` | `1` | `0` = plain back-to-back playout, no trimming |
+| `SEGUE_MAX_SECONDS` | `8` | longest song-into-song overlap |
+| `TALKOVER_MAX_SECONDS` | `8` | longest a voice runs over an outro (or a fade-in runs under a voice) |
+| `TALKOVER_DUCK_DB` | `-10` | how far the outro dips under the voice, and where a song starts under a bumper |
+| `SEGUE_INTO_SONG_SECONDS` | `1.5` | how early a song starts under the end of a bumper |
+| `SEGUE_UNDER_VOICE_DB` | `-18` | a starting song's level while the voice is still talking; lower = quieter under you |
+| `SEGUE_FADE_DB` | `10` | how far below its body a song must fall to count as fading; lower = earlier, longer overlaps |
+| `SEGUE_LEAD_MAX_SECONDS` | `4` | most leading silence trimmed from a file |
+
 ### Cues: world events synced to the audio (`intros/cues/`)
 
 A cue is a clip that, when it airs, tells the world exactly when listeners will hear it —

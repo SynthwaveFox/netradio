@@ -5,6 +5,7 @@ songs*
 # generated at runtime
 .env
 loudness-cache.json
+segue-cache.json
 hourly-state.json
 spotify-auth.json
 donors-state.json

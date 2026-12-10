@@ -98,6 +98,16 @@ const CONFIG = {
   hourlyGraceMinutes: Number(process.env.HOURLY_GRACE_MINUTES || 20), // skip the time check if the break comes later than this
   timezone: validTimezone(process.env.STATION_TZ) || 'America/New_York', // NOT process.env.TZ: containers set that to UTC
   bumperEvery: Number(process.env.BUMPER_EVERY || 1), // generic bumper before every Nth song (0 = never)
+
+  // Segues (see "Segues"): overlap a song's fade with what comes next, talk over outros.
+  segue: process.env.SEGUE !== '0',
+  segueMaxSeconds: Number(process.env.SEGUE_MAX_SECONDS ?? 8),          // longest song-into-song overlap
+  talkoverMaxSeconds: Number(process.env.TALKOVER_MAX_SECONDS ?? 8),    // longest a voice may run over an outro
+  talkoverDuckDb: Number(process.env.TALKOVER_DUCK_DB ?? -10),          // outro level under the voice; also where a song starts under a bumper
+  segueIntoSongSeconds: Number(process.env.SEGUE_INTO_SONG_SECONDS ?? 1.5), // song starts this long before a bumper ends, rising to full
+  segueUnderVoiceDb: Number(process.env.SEGUE_UNDER_VOICE_DB ?? -18),   // a starting song's level while the voice is still talking
+  segueFadeDb: Number(process.env.SEGUE_FADE_DB ?? 10),                // a song's "fade" begins once it stays this far below its body
+  segueLeadMaxSeconds: Number(process.env.SEGUE_LEAD_MAX_SECONDS ?? 4),  // most leading silence trimmed off a file
   playlist: process.env.PLAYLIST || 'default',   // songs/<folder> to play; 'default' = loose files in songs/; 'all'; or 'a,b'
   playlistOrder: process.env.PLAYLIST_ORDER === 'sequential' ? 'sequential' : 'random', // startup default before any saved choice
 
@@ -839,7 +849,10 @@ class TrackSource {
     this.length = 0;
     this.done = false;
     this.paused = false;
-    this.position = 0; // bytes handed to the timeline
+    this.position = 0; // bytes handed to the timeline (a position in the file)
+    this.startPosition = 0; // where playback began in the file (leading silence trimmed)
+    this.endBytes = null;   // where it stops: trailing silence is never played
+    this.seg = null;        // segue analysis: { lead, fade, end, ref } in seconds
     this.startedAt = null;
     this.proc = null;
     this.stderr = '';
@@ -858,6 +871,10 @@ class TrackSource {
         }
       }),
       CONFIG.normalize ? measureLoudness(file).then(m => { this.loudness = m; this.gainDb = loudnessGainDb(m, kind); }) : Promise.resolve(),
+      CONFIG.segue ? analyzeSegue(file).then(seg => {
+        this.seg = seg;
+        if (seg) this.endBytes = alignFrame(seg.end * PCM_BPS);
+      }) : Promise.resolve(),
     ]);
   }
 
@@ -870,7 +887,13 @@ class TrackSource {
   start(offsetSeconds = 0) {
     if (this.startRequested) return this;
     this.startRequested = true;
-    this.ready.then(() => { if (!this.destroyed) this.spawn(offsetSeconds); });
+    this.ready.then(() => {
+      if (this.destroyed) return;
+      // Skip leading silence unless asked to start somewhere specific.
+      const from = offsetSeconds > 0 ? offsetSeconds : (this.seg ? this.seg.lead : 0);
+      this.position = this.startPosition = alignFrame(from * PCM_BPS);
+      this.spawn(from);
+    });
     return this;
   }
 
@@ -941,8 +964,24 @@ class TrackSource {
     return this.done && this.length === 0;
   }
 
+  // Stop at the end of the audible part: drop what is left and let the decoder go.
+  cutAtEnd() {
+    if (this.proc && this.proc.exitCode === null) {
+      try { this.proc.kill(); } catch { /* ignore */ }
+    }
+    this.proc = null;
+    this.chunks = [];
+    this.length = 0;
+    this.done = true;
+  }
+
   // Read up to n bytes (kept aligned to whole sample frames). null if nothing buffered.
   read(n) {
+    if (this.endBytes !== null && this.startRequested) {
+      const left = this.endBytes - this.position;
+      if (left <= 0) { if (!this.done) this.cutAtEnd(); return null; }
+      n = Math.min(n, left);
+    }
     if (this.length === 0) return null;
     n = Math.min(n, this.length);
     if (!this.done) n -= n % PCM_FRAME;
@@ -989,6 +1028,7 @@ class TrackSource {
       gainDb: Math.round(this.gainDb * 10) / 10,
       loudness: this.loudness ? { lufs: this.loudness.i, truePeak: this.loudness.tp } : null,
       position: this.startedAt ? this.position / PCM_BPS : 0,
+      played: this.startedAt ? (this.position - this.startPosition) / PCM_BPS : 0,   // time on air
       startedAt: this.startedAt,
     };
   }
@@ -1087,6 +1127,7 @@ class Playout extends EventEmitter {
     this.encoder = encoder;
     this.pending = [];       // prepared TrackSources (decoding ahead)
     this.current = null;
+    this.overlap = null;     // during a segue: { plan, pos (bytes into it), under (the outgoing item) }
     this.history = [];
     this.clockStart = 0;
     this.bytesSent = 0;
@@ -1107,36 +1148,50 @@ class Playout extends EventEmitter {
     if (next && !next.startRequested) next.start();
   }
 
-  advance() {
-    const endedKind = this.current ? this.current.kind : null;
-    if (this.current) {
-      this.current.destroy();
-      this.history.unshift({ ...this.current.toJSON(), endedAt: new Date().toISOString() });
+  // Top-of-hour time check or a queued clip (bumper/cue/hourly command) for this break.
+  // Decided at the break itself, so the clip reflects the time it actually airs, and only
+  // between blocks (after a song, or at startup), so a song running past the hour is never
+  // interrupted. With segues the break is decided a few seconds before the song ends, so the
+  // clip can be ready to talk over the outro.
+  takeBreak() {
+    const forced = this.forcedBreak;
+    this.forcedBreak = null;
+    const hourly = forced ? null : this.scheduler.takeHourlyIntro();
+    const item = forced || (hourly ? { file: hourly, kind: 'hourly' } : null);
+    if (!item) return;
+    const head = this.pending[0];
+    if (head && (head.kind === 'bumper' || head.kind === 'intro')) {
+      head.destroy();            // this break's bumper is replaced
+      this.pending.shift();
+    }
+    this.scheduler.songsSinceBumper = 0;
+    const src = new TrackSource(item.file, item.kind);
+    src.cueEvent = item.cueEvent || null;
+    this.pending.unshift(src.start());
+  }
+
+  endOverlap() {
+    if (!this.overlap) return;
+    if (this.overlap.under) this.overlap.under.destroy();
+    this.overlap = null;
+  }
+
+  // Move on to the next item. With `segue` (a plan from planTransition) the item that just
+  // ended keeps playing underneath for the overlap; without, it stops dead (skip, a
+  // command that says "now", or an item that simply ran out).
+  advance({ segue = null } = {}) {
+    const ended = this.current;
+    const endedKind = ended ? ended.kind : null;
+    this.endOverlap();
+    if (ended) {
+      this.history.unshift({ ...ended.toJSON(), endedAt: new Date().toISOString() });
       this.history.length = Math.min(this.history.length, 50);
+      if (segue) this.overlap = { plan: segue, pos: 0, under: ended };
+      else ended.destroy();
     }
     this.fill();
 
-    // Top-of-hour time check. Decided here, at the break itself, so the clip reflects the
-    // time it actually airs. Only between blocks (a song just ended, or we are starting up),
-    // so a song running past the hour is never interrupted — it just delays the check.
-    if (endedKind === null || endedKind === 'song') {
-      // A queued clip takes this break; otherwise the real top-of-hour check.
-      const forced = this.forcedBreak;
-      this.forcedBreak = null;
-      const hourly = forced ? null : this.scheduler.takeHourlyIntro();
-      const item = forced || (hourly ? { file: hourly, kind: 'hourly' } : null);
-      if (item) {
-        const head = this.pending[0];
-        if (head && (head.kind === 'bumper' || head.kind === 'intro')) {
-          head.destroy();            // this break's bumper is replaced
-          this.pending.shift();
-        }
-        this.scheduler.songsSinceBumper = 0;
-        const src = new TrackSource(item.file, item.kind);
-        src.cueEvent = item.cueEvent || null;
-        this.pending.unshift(src.start());
-      }
-    }
+    if ((endedKind === null || endedKind === 'song') && !(ended && ended.breakTaken)) this.takeBreak();
 
     this.current = this.pending.shift() || null;
     if (this.current) {
@@ -1153,7 +1208,8 @@ class Playout extends EventEmitter {
         logInfo(`${COLORS.magenta}cue${COLORS.reset} "${cueEvent}" on air — fires for listeners in ~${Math.round(this.hlsDelaySeconds() + cueOffset)}s${cueOffset ? ` (${cueOffset}s into the clip)` : ''}`);
       }
       if (cur.kind === 'song') this.scheduler.noteSongPlaying(cur.file);
-      cur.ready.then(() => logInfo(`${COLORS.magenta}▶ ${cur.kind}${COLORS.reset} ${cur.displayTitle}${CONFIG.normalize && cur.loudness ? ` (${cur.loudness.i.toFixed(1)} LUFS, gain ${cur.gainDb >= 0 ? '+' : ''}${cur.gainDb.toFixed(1)} dB)` : ''}`));
+      const how = segue ? ` [${segue.type} ${segue.T.toFixed(1)}s]` : '';
+      cur.ready.then(() => logInfo(`${COLORS.magenta}▶ ${cur.kind}${COLORS.reset} ${cur.displayTitle}${CONFIG.normalize && cur.loudness ? ` (${cur.loudness.i.toFixed(1)} LUFS, gain ${cur.gainDb >= 0 ? '+' : ''}${cur.gainDb.toFixed(1)} dB)` : ''}${how}`));
       this.emit('track', this.current);
     } else if (Date.now() - (this.lastEmptyWarn || 0) > 30000) {
       this.lastEmptyWarn = Date.now();
@@ -1197,9 +1253,21 @@ class Playout extends EventEmitter {
         need = 0;
         break;
       }
-      const chunk = this.current.read(need);
+      // Near the end of an item: hand over to the next one at the planned overlap point.
+      let want = need;
+      const sg = this.nextSegue();
+      if (sg) {
+        const left = sg.at - this.current.position;
+        if (left <= 0) {
+          if (sg.head.length > 0) { this.advance({ segue: sg.plan }); continue; }
+          // the next item is not decoded yet: carry on into this one's tail meanwhile
+        } else {
+          want = Math.min(need, left);
+        }
+      }
+      const chunk = this.current.read(want);
       if (chunk) {
-        out.push(chunk);
+        out.push(this.mixOverlap(chunk));
         need -= chunk.length;
       } else if (this.current.finished) {
         this.advance();
@@ -1218,6 +1286,37 @@ class Playout extends EventEmitter {
     }
 
     this.timer = setTimeout(() => this.tick(), TICK_MS);
+  }
+
+  // The segue coming up at the end of the current item: { plan, at (file byte position to
+  // hand over at), head (the next item) }, or null when there is none (yet).
+  nextSegue() {
+    const cur = this.current;
+    if (!CONFIG.segue || !cur || !cur.seg || cur.endBytes === null || !cur.startRequested) return null;
+    const lookahead = Math.max(CONFIG.segueMaxSeconds, CONFIG.talkoverMaxSeconds, CONFIG.segueIntoSongSeconds) + 2;
+    if (cur.endBytes - cur.position > lookahead * PCM_BPS) return null;
+    if (!cur.breakTaken) {
+      cur.breakTaken = true;
+      if (cur.kind === 'song') { this.fill(); this.takeBreak(); }
+    }
+    const head = this.pending[0];
+    if (!head) return null;
+    if (!head.startRequested) head.start();
+    if (!head.seg) return null;                // not measured yet: no overlap this time
+    const plan = planTransition(cur, head);
+    if (!plan.T) return null;
+    return { plan, head, at: cur.endBytes - alignFrame(plan.T * PCM_BPS) };
+  }
+
+  // While a segue runs: mix the outgoing item under `chunk` (which is from the incoming one).
+  mixOverlap(chunk) {
+    const ov = this.overlap;
+    if (!ov) return chunk;
+    const under = ov.under ? ov.under.read(chunk.length) : null;
+    const out = mixSegue(chunk, under, ov.plan, ov.pos / PCM_BPS);
+    ov.pos += chunk.length;
+    if (ov.pos >= ov.plan.T * PCM_BPS) this.endOverlap();
+    return out;
   }
 
   skip() {
@@ -1372,6 +1471,7 @@ class Playout extends EventEmitter {
 
   stop() {
     clearTimeout(this.timer);
+    this.endOverlap();
     if (this.current) this.current.destroy();
     for (const t of this.pending) t.destroy();
   }
@@ -1391,15 +1491,16 @@ class Playout extends EventEmitter {
     if (!(delay > 0)) return this.current ? this.current.toJSON() : null;
     const cur = this.current;
     if (cur) {
-      const pos = cur.position / PCM_BPS;
-      if (pos >= delay) return { ...cur.toJSON(), position: pos - delay };
+      const j = cur.toJSON();
+      if (j.played >= delay) return { ...j, position: j.position - delay };
     }
     const target = Date.now() - delay * 1000;
     for (const h of this.history) {
       const endedMs = Date.parse(h.endedAt);
-      const startedMs = endedMs - (h.position || 0) * 1000;
+      const played = h.played ?? h.position ?? 0;
+      const startedMs = endedMs - played * 1000;
       if (target >= startedMs && target < endedMs) {
-        return { ...h, position: (target - startedMs) / 1000 };
+        return { ...h, position: (h.position || 0) - played + (target - startedMs) / 1000 };
       }
     }
     return cur ? cur.toJSON() : null;   // history does not reach back that far
@@ -1728,6 +1829,197 @@ function measureLoudness(file) {
     });
   });
 }
+
+// ---------------------------------------------------------------------------
+// Segues: where a file really starts, where its ending fades, where it goes silent.
+//
+// Each file is measured once from a coarse level envelope (8 kHz mono, 50 ms windows) and the
+// result cached in segue-cache.json, like the loudness cache. Playout and exports then use it:
+//   song -> song    the next song starts where the old one's fade begins; the tail plays out under it
+//   song -> voice   the bumper / intro / time check talks over the fade, the song ducked beneath
+//   voice -> song   the song starts quietly under the last moments of the voice and rises to full
+// Leading and trailing silence is trimmed everywhere. A song that ends hard (no fade) has no
+// tail to overlap, so it still plays to its last note before anything else starts.
+// ---------------------------------------------------------------------------
+
+const SEGUE_CACHE_FILE = path.join(__dirname, 'segue-cache.json');
+const SEGUE_VERSION = 2;
+const ENV_RATE = 8000;
+const ENV_WIN = 0.05;                    // seconds per envelope window
+const ENV_WIN_SAMPLES = ENV_RATE * ENV_WIN;
+let segueCache = null;
+let segueSaveTimer = null;
+const segueInFlight = new Map();
+
+function loadSegueCache() {
+  if (segueCache) return segueCache;
+  try { segueCache = JSON.parse(fs.readFileSync(SEGUE_CACHE_FILE, 'utf8')); } catch { segueCache = {}; }
+  return segueCache;
+}
+
+function saveSegueCacheSoon() {
+  clearTimeout(segueSaveTimer);
+  segueSaveTimer = setTimeout(() => {
+    try { fs.writeFileSync(SEGUE_CACHE_FILE, JSON.stringify(segueCache)); } catch (e) { logWarn(`could not save segue cache: ${e.message}`); }
+  }, 2000);
+  segueSaveTimer.unref();
+}
+
+// Level of each 50 ms window in dBFS, or null if the file cannot be decoded.
+function measureEnvelope(file) {
+  return new Promise(resolve => {
+    const [cmd, ...rest] = backgroundFfmpeg(['-i', file, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', String(ENV_RATE), '-f', 's16le', 'pipe:1']);
+    const proc = spawn(cmd, rest, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    const out = [];
+    let acc = 0;
+    let count = 0;
+    let carry = null;
+    proc.stdout.on('data', chunk => {
+      let buf = carry ? Buffer.concat([carry, chunk]) : chunk;
+      const usable = buf.length - (buf.length % 2);
+      carry = usable < buf.length ? buf.subarray(usable) : null;
+      for (let o = 0; o < usable; o += 2) {
+        const v = buf.readInt16LE(o);
+        acc += v * v;
+        if (++count === ENV_WIN_SAMPLES) {
+          out.push(10 * Math.log10(acc / count / 1073741824 + 1e-12));
+          acc = 0;
+          count = 0;
+        }
+      }
+    });
+    proc.on('error', () => resolve(null));
+    proc.on('close', code => {
+      if (count > ENV_WIN_SAMPLES / 4) out.push(10 * Math.log10(acc / count / 1073741824 + 1e-12));
+      resolve(code === 0 && out.length ? out : null);
+    });
+  });
+}
+
+// From the envelope: the body level (ref), where sound starts (lead), where it stops (end),
+// where a song's ending fades (fade), and how long a fade-in takes (rise, from lead).
+// Times in seconds from the start of the file.
+function findSegue(db) {
+  const n = db.length;
+  const sorted = [...db].sort((a, b) => a - b);
+  const ref = sorted[Math.floor(n * 0.8)];
+  if (!(ref > -60)) return null;                       // effectively silent
+  const floor = Math.max(-60, ref - 30);
+  let first = 0;
+  while (first < n && db[first] < floor) first += 1;
+  let last = n - 1;
+  while (last > first && db[last] < floor) last -= 1;
+  const lead = Math.min(CONFIG.segueLeadMaxSeconds, Math.max(0, first * ENV_WIN - 0.05));
+  const end = Math.min(n * ENV_WIN, (last + 1) * ENV_WIN + 0.15);
+  // Centred 1 s average in power terms, so a single loud beat in the outro does not count.
+  const half = Math.round(0.5 / ENV_WIN);
+  const pow = db.map(d => 10 ** (d / 10));
+  const prefix = [0];
+  for (const p of pow) prefix.push(prefix[prefix.length - 1] + p);
+  const smoothDb = i => {
+    const a = Math.max(0, i - half);
+    const b = Math.min(n, i + half + 1);
+    return 10 * Math.log10((prefix[b] - prefix[a]) / (b - a) + 1e-12);
+  };
+  const thr = ref - CONFIG.segueFadeDb;
+  let k = last;
+  while (k > first && smoothDb(k) < thr) k -= 1;
+  const fade = Math.min(end, (k + 1) * ENV_WIN);
+  // ...and the same from the front: how long a slow fade-in takes to reach the body.
+  let j = first;
+  while (j < k && smoothDb(j) < thr) j += 1;
+  const rise = Math.max(0, j * ENV_WIN - lead);
+  const r = x => Math.round(x * 1000) / 1000;
+  return { lead: r(lead), rise: r(rise), fade: r(fade), end: r(end), ref: Math.round(ref * 10) / 10 };
+}
+
+// Cached { lead, fade, end, ref } for a file, or null when it cannot be measured.
+function analyzeSegue(file) {
+  const cache = loadSegueCache();
+  let st;
+  try { st = fs.statSync(file); } catch { return Promise.resolve(null); }
+  const key = path.resolve(file);
+  const hit = cache[key];
+  if (hit && hit.v === SEGUE_VERSION && hit.fdb === CONFIG.segueFadeDb && hit.size === st.size && hit.mtime === st.mtimeMs) return Promise.resolve(hit.seg);
+  if (segueInFlight.has(key)) return segueInFlight.get(key);
+  const job = measureEnvelope(file).then(db => {
+    segueInFlight.delete(key);
+    const seg = db ? findSegue(db) : null;
+    if (!db) logWarn(`segue measurement failed for ${path.basename(file)}; it will play without overlaps`);
+    cache[key] = { v: SEGUE_VERSION, fdb: CONFIG.segueFadeDb, size: st.size, mtime: st.mtimeMs, seg };
+    saveSegueCacheSoon();
+    return seg;
+  });
+  segueInFlight.set(key, job);
+  return job;
+}
+
+const isVoiceKind = kind => kind !== 'song';
+const NO_SEGUE = { T: 0 };
+
+// How item `a` hands over to item `b` (each { kind, seg }). T = seconds of overlap at the end
+// of `a`; outGain/inGain = linear gain of each side t seconds into the overlap.
+function planTransition(a, b) {
+  if (!CONFIG.segue || !a || !b || !a.seg || !b.seg) return NO_SEGUE;
+  const aLen = a.seg.end - a.seg.lead;
+  const bLen = b.seg.end - b.seg.lead;
+  const room = Math.min(aLen, bLen) / 2;            // never overlap most of either item
+  const duck = dbToLinear(CONFIG.talkoverDuckDb);
+  // 0.5 s anti-click fade at the very end of whatever is underneath.
+  const tailOut = (T, t) => Math.max(0, Math.min(1, (T - t) / 0.5));
+  if (a.kind === 'song') {
+    const tail = a.seg.end - a.seg.fade;
+    const voice = isVoiceKind(b.kind);
+    const T = Math.min(tail, voice ? CONFIG.talkoverMaxSeconds : CONFIG.segueMaxSeconds, room);
+    if (!(T >= 0.5)) return NO_SEGUE;
+    if (!voice) return { T, type: 'segue', outGain: t => tailOut(T, t), inGain: () => 1 };
+    // Duck the outro over 0.4 s as the voice comes in, then let it play out underneath.
+    return { T, type: 'talkover', outGain: t => (1 - (1 - duck) * Math.min(1, t / 0.4)) * tailOut(T, t), inGain: () => 1 };
+  }
+  if (b.kind === 'song') {
+    // A song with a slow fade-in plays that fade-in under the voice (up to the talk-over
+    // limit); otherwise it starts a moment before the voice ends and is brought up.
+    const slow = (b.seg.rise || 0) > CONFIG.segueIntoSongSeconds;
+    const T = Math.min(slow ? b.seg.rise : CONFIG.segueIntoSongSeconds, CONFIG.talkoverMaxSeconds, room);
+    if (!(T >= 0.2)) return NO_SEGUE;
+    // The song sits well under the voice while it is talking and only comes up to full as the
+    // voice finishes: from where the voice drops off (its echo tail), over at least 0.5 s.
+    const duckDb = CONFIG.segueUnderVoiceDb;
+    const voiceDone = a.seg.fade - (a.seg.end - T);          // seconds into the overlap
+    const rampFrom = Math.max(0, Math.min(voiceDone, T - 0.5));
+    const held = dbToLinear(duckDb);
+    return {
+      T, type: 'rise', outGain: () => 1,
+      inGain: t => (t >= T ? 1 : t <= rampFrom ? held : dbToLinear(duckDb * (1 - (t - rampFrom) / (T - rampFrom)))),
+    };
+  }
+  return NO_SEGUE;                                   // voice into voice: back to back
+}
+
+// `main` with `under` mixed beneath it, both s16le PCM; gains from `plan`, `t0` seconds into
+// the overlap at the first sample frame. `under` may be shorter (or null): silence after it.
+function mixSegue(main, under, plan, t0) {
+  const out = Buffer.allocUnsafe(main.length - (main.length % 2));
+  const samples = out.length / 2;
+  const ch = CONFIG.channels;
+  const underSamples = under ? Math.floor(under.length / 2) : 0;
+  const BLOCK = 64 * ch;
+  for (let s0 = 0; s0 < samples; s0 += BLOCK) {
+    const t = t0 + s0 / ch / CONFIG.sampleRate;
+    const gi = plan.inGain(t);
+    const go = plan.outGain(t);
+    const s1 = Math.min(samples, s0 + BLOCK);
+    for (let s = s0; s < s1; s += 1) {
+      let v = main.readInt16LE(s * 2) * gi;
+      if (s < underSamples) v += under.readInt16LE(s * 2) * go;
+      v = Math.round(v);
+      out.writeInt16LE(v > 32767 ? 32767 : v < -32768 ? -32768 : v, s * 2);
+    }
+  }
+  return out;
+}
+
+const alignFrame = bytes => Math.max(0, Math.round(bytes / PCM_FRAME) * PCM_FRAME);
 
 // Gain (dB) that brings the track to the target loudness without letting its true
 // peak exceed the ceiling. Silent/unmeasurable tracks get 0.
@@ -2092,30 +2384,31 @@ class Exporter {
   }
 
   // Decode one file, with its playback gain applied, into the open encoder.
-  decodeInto(item, encoderStdin, onBytes) {
+  // The whole audible part of an item as PCM, trimmed exactly like the live stream trims it
+  // (same start, same end), so overlaps line up the same way.
+  decodeItem(item) {
     return new Promise((resolve, reject) => {
       const filters = [];
       if (CONFIG.normalize && item.gainDb) filters.push(`volume=${item.gainDb.toFixed(2)}dB`);
       if (CONFIG.volume !== 1) filters.push(`volume=${CONFIG.volume}`);
+      const seg = item.seg;
       const [cmd, ...rest] = backgroundFfmpeg([
+        ...(seg && seg.lead > 0 ? ['-ss', seg.lead.toFixed(3)] : []),
         '-i', item.file, '-vn', '-map', '0:a:0',
         ...(filters.length ? ['-af', filters.join(',')] : []),
         '-f', 's16le', '-ar', String(CONFIG.sampleRate), '-ac', String(CONFIG.channels), 'pipe:1',
       ]);
       const dec = spawn(cmd, rest, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      const chunks = [];
       let err = '';
-      let ended = false;
-      let closed = false;
-      const done = () => { if (ended && closed) resolve(); };
-      dec.stdout.on('data', c => onBytes(c.length));
-      dec.stdout.pipe(encoderStdin, { end: false });
-      dec.stdout.on('end', () => { ended = true; done(); });
+      dec.stdout.on('data', c => chunks.push(c));
       dec.stderr.on('data', d => { err += d.toString(); });
       dec.on('error', reject);
       dec.on('close', code => {
-        closed = true;
         if (code && code !== 0) return reject(new Error(`${path.basename(item.file)}: ${err.trim().split(/\r?\n/).pop() || `exit ${code}`}`));
-        done();
+        let pcm = Buffer.concat(chunks);
+        if (seg) pcm = pcm.subarray(0, Math.min(pcm.length, alignFrame((seg.end - seg.lead) * PCM_BPS)));
+        resolve(pcm.subarray(0, pcm.length - (pcm.length % PCM_FRAME)));
       });
       this.activeDecoder = dec;
     });
@@ -2134,7 +2427,10 @@ class Exporter {
       item.artist = (meta && meta.artist) || parsed.artist;
       item.title = (meta && meta.title) || parsed.title;
       item.gainDb = CONFIG.normalize ? loudnessGainDb(await measureLoudness(item.file), item.kind) : 0;
+      item.seg = CONFIG.segue ? await analyzeSegue(item.file) : null;
     }
+    // Same hand-overs as the live stream: plans[i] is how items[i] goes into items[i + 1].
+    const plans = items.map((item, i) => planTransition(item, items[i + 1]));
 
     const [ecmd, ...erest] = backgroundFfmpeg([
       '-y', '-f', 's16le', '-ar', String(CONFIG.sampleRate), '-ac', String(CONFIG.channels),
@@ -2159,15 +2455,37 @@ class Exporter {
 
     // A track in the tracklist starts at its bumper/intro, so skipping to track N in a
     // player lands on the lead-in rather than dropping you mid-announcement.
+    const write = buf => new Promise(resolve => {
+      if (!buf.length) return resolve();
+      bytes += buf.length;
+      if (enc.stdin.write(buf)) resolve(); else enc.stdin.once('drain', resolve);
+    });
+
     let blockStart = null;
+    let carry = null;          // the previous item's overlapping tail, not written yet: { pcm, plan }
     try {
       for (const [i, item] of items.entries()) {
         if (this.cancelled) throw new Error('cancelled');
+        // Where this item starts in the render: at the start of the previous one's tail when they overlap.
         const startSec = bytes / bytesPerSecond;
         if (blockStart === null) blockStart = startSec;
         if (item.kind === 'song') marks.push({ at: blockStart, artist: item.artist, title: item.title });
 
-        await this.decodeInto(item, enc.stdin, n => { bytes += n; });
+        let pcm = await this.decodeItem(item);
+        if (carry) {
+          const head = pcm.subarray(0, Math.min(pcm.length, carry.pcm.length));
+          await write(mixSegue(head, carry.pcm, carry.plan, 0));
+          pcm = pcm.subarray(head.length);
+          carry = null;
+        }
+        const plan = plans[i];
+        const tailBytes = plan.T ? alignFrame(plan.T * PCM_BPS) : 0;
+        if (tailBytes && pcm.length > tailBytes) {
+          await write(pcm.subarray(0, pcm.length - tailBytes));
+          carry = { pcm: pcm.subarray(pcm.length - tailBytes), plan };
+        } else {
+          await write(pcm);
+        }
         this.current.done = i + 1;
 
         if (item.kind === 'song') {
