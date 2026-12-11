@@ -836,6 +836,19 @@ function probe(file) {
   });
 }
 
+// Stop a decoder for good. A plain kill() is not enough: ffmpeg answers SIGTERM by trying to
+// flush its output, and a decoder whose output we have paused (the read-ahead is full) then
+// blocks on the full pipe forever. Each one left behind holds its threads, and enough of them
+// exhaust the container's process limit, after which no decoder can start at all. Closing our
+// end of the pipe and sending SIGKILL ends it whatever state it is in.
+function killDecoder(proc) {
+  if (!proc) return;
+  try { proc.stdout.destroy(); } catch { /* ignore */ }
+  if (proc.exitCode === null && proc.signalCode === null) {
+    try { proc.kill('SIGKILL'); } catch { /* ignore */ }
+  }
+}
+
 class TrackSource {
   constructor(file, kind) {
     this.file = file;
@@ -904,6 +917,7 @@ class TrackSource {
 
     const args = [
       '-nostdin', '-hide_banner', '-loglevel', 'error',
+      '-threads', '1',
       ...(offsetSeconds > 0 ? ['-ss', offsetSeconds.toFixed(3)] : []),
       '-i', this.file,
       '-vn', '-map', '0:a:0',
@@ -936,6 +950,7 @@ class TrackSource {
     proc.on('close', code => {
       if (this.proc !== proc) return;
       this.done = true;
+      if (code && code !== 0) this.failed = true;
       if (code && code !== 0 && this.stderr.trim()) {
         logWarn(`decoder exited ${code} for ${path.basename(this.file)}: ${this.stderr.trim().split('\n').pop()}`);
       }
@@ -947,10 +962,7 @@ class TrackSource {
   seek(seconds) {
     const target = Math.max(0, seconds);
     if (this.duration && target >= this.duration - 0.5) return false; // past the end: caller should skip
-    const old = this.proc;
-    if (old && old.exitCode === null) {
-      try { old.kill(); } catch { /* ignore */ }
-    }
+    killDecoder(this.proc);
     this.chunks = [];
     this.length = 0;
     this.done = false;
@@ -966,9 +978,7 @@ class TrackSource {
 
   // Stop at the end of the audible part: drop what is left and let the decoder go.
   cutAtEnd() {
-    if (this.proc && this.proc.exitCode === null) {
-      try { this.proc.kill(); } catch { /* ignore */ }
-    }
+    killDecoder(this.proc);
     this.proc = null;
     this.chunks = [];
     this.length = 0;
@@ -1012,9 +1022,7 @@ class TrackSource {
 
   destroy() {
     this.destroyed = true;
-    if (this.proc && this.proc.exitCode === null) {
-      try { this.proc.kill(); } catch { /* ignore */ }
-    }
+    killDecoder(this.proc);
     this.chunks = [];
     this.length = 0;
     this.done = true;
@@ -1260,6 +1268,13 @@ class Playout extends EventEmitter {
 
     const out = [];
     let guard = 0;
+    // Several items in a row died without playing anything (no decoder can start, a broken
+    // library): air silence for a while instead of racing through the whole queue, which
+    // only spawns more processes and makes things worse.
+    if (this.holdUntil > Date.now()) {
+      out.push(Buffer.alloc(need));
+      need = 0;
+    }
     while (need > 0 && guard++ < 16) {
       if (!this.current) this.advance();
       if (!this.current) {
@@ -1286,6 +1301,21 @@ class Playout extends EventEmitter {
         need -= chunk.length;
       } else if (this.current.finished) {
         this.starvedSince = 0;
+        const cur = this.current;
+        if (cur.failed && cur.position === cur.startPosition) {
+          this.failStreak = (this.failStreak || 0) + 1;
+          if (this.failStreak >= 3) {
+            this.failStreak = 0;
+            this.holdUntil = Date.now() + 10000;
+            logWarn(`decoders keep failing (last: ${path.basename(cur.file)}: ${cur.stderr.trim().split(String.fromCharCode(10)).pop()}); airing silence for 10 s before trying again`);
+            this.advance();
+            out.push(Buffer.alloc(need));
+            need = 0;
+            break;
+          }
+        } else {
+          this.failStreak = 0;
+        }
         this.advance();
       } else {
         // Decoder slower than real time: keep the clock honest with silence.
@@ -1867,7 +1897,7 @@ function measureLoudness(file) {
 // ---------------------------------------------------------------------------
 
 const SEGUE_CACHE_FILE = path.join(__dirname, 'segue-cache.json');
-const SEGUE_VERSION = 2;
+const SEGUE_VERSION = 3;
 const ENV_RATE = 8000;
 const ENV_WIN = 0.05;                    // seconds per envelope window
 const ENV_WIN_SAMPLES = ENV_RATE * ENV_WIN;
@@ -1925,9 +1955,10 @@ function measureEnvelope(file) {
 // Times in seconds from the start of the file.
 function findSegue(db) {
   const n = db.length;
-  const sorted = [...db].sort((a, b) => a - b);
-  const ref = sorted[Math.floor(n * 0.8)];
-  if (!(ref > -60)) return null;                       // effectively silent
+  // Body level from the windows with any sound in them, so a long silent tail cannot drag it down.
+  const sorted = db.filter(d => d > -60).sort((a, b) => a - b);
+  if (sorted.length < 10) return null;                 // effectively silent
+  const ref = sorted[Math.floor(sorted.length * 0.8)];
   const floor = Math.max(-60, ref - 30);
   let first = 0;
   while (first < n && db[first] < floor) first += 1;
