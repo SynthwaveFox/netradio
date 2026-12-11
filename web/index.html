@@ -653,10 +653,14 @@ const player = $('player');
 const tuneInLag = R.hls ? R.segmentSeconds * 3 : 0;   // a fair guess until the first measurement
 let hls = null, lag = 0;
 function attachStream() {
-  // HLS only where hls.js can run on real Media Source Extensions. iPhones have none, and
-  // their own HLS player hands Web Audio nothing but silence, which leaves the meters dead,
-  // so there (and anywhere else without MSE) the page plays the MP3 mount instead.
-  if (R.hls && window.Hls && window.MediaSource && Hls.isSupported()) {
+  // HLS only where hls.js can run on real Media Source Extensions. iPhones and iPads always
+  // get the MP3 mount: newer iOS browsers do report MediaSource, but hls.js on them falls
+  // behind, jumps forward (cutting bumpers short) and then stalls for good, and Apple's own
+  // HLS player hands Web Audio nothing but silence. ?stream=mp3 or ?stream=hls forces either.
+  const forced = new URLSearchParams(location.search).get('stream');
+  const apple = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const useHls = forced === 'hls' || (forced !== 'mp3' && !apple);
+  if (useHls && R.hls && window.Hls && window.MediaSource && Hls.isSupported()) {
     hls = new Hls({ liveSyncDurationCount: 3, backBufferLength: 30 });
     hls.loadSource('/hls/live.m3u8'); hls.attachMedia(player);
     // A fatal error would otherwise leave the page deaf until a reload: the playlist is

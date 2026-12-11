@@ -521,6 +521,8 @@ no restart, and anything else in `web/` (the fonts) is served under `/web/`.
 - The meters read the audio in the browser (Web Audio), ahead of the volume control, so they
   show the programme and not how loud the listener has it. Until play is pressed, and in
   browsers that cannot analyse the stream, they idle on a slow wave at half brightness.
+- iPhones and iPads always play the MP3 stream; everything else uses HLS where it can. Add
+  `?stream=mp3` or `?stream=hls` to the page URL to force one (handy for testing).
 - A cue (see "Cues" above) glitches the display at the moment listeners hear it.
 - `/now.json` carries the supporter board as `donors: [{ name, amount }]` (`null` without
   `donors.mjs`). `KOFI_URL` in `.env` adds an "insert coin" link under the board.
